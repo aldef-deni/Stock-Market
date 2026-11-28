@@ -1,0 +1,65 @@
+{% macro mrow(label, m) %}<tr><td><strong>{{ label }}</strong></td><td>{{ m.trades }}</td><td>{{ m.win_rate_pct | num(1) }}</td><td>{{ m.avg_r | num(2) }}</td><td>{{ m.expectancy_pct | num(2) }}</td><td>{{ m.profit_factor | num(2) }}</td><td>{{ m.max_drawdown_r | num(2) }}</td><td>{{ m.max_drawdown_pct | num(2) }}</td><td>{{ m.total_return_pct | num(2) }}</td></tr>{% endmacro %}
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Laporan Kinerja</title>
+<style>
+  :root { --bg:#fff; --fg:#1d2330; --muted:#5f6b7a; --line:#e3e7ee; --card:#f7f9fc; --warn:#8a5a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12151b; --fg:#e7ebf2; --muted:#9aa5b4; --line:#2a313c; --card:#1a1f27; --warn:#f0b54a; } }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; margin:0 auto; max-width:1200px; padding:16px }
+  h1 { font-size:1.4rem } h2 { font-size:1.15rem; margin-top:1.8rem; border-bottom:1px solid var(--line); padding-bottom:.3rem } h3 { font-size:1rem }
+  .disc { background:var(--card); border-left:4px solid var(--warn); padding:.6rem .8rem }
+  .muted { color:var(--muted) } .wrap { overflow-x:auto }
+  table { border-collapse:collapse; width:100%; font-size:.88rem; font-variant-numeric:tabular-nums }
+  th, td { border-bottom:1px solid var(--line); padding:.35rem .5rem; text-align:left; white-space:nowrap } th { color:var(--muted) }
+</style>
+</head>
+<body>
+<h1>Laporan Kinerja</h1>
+<p class="muted">{{ generated_at | wib }} · risiko {{ risk_pct }}% ekuitas per trade (dimajemukkan) untuk kurva ekuitas</p>
+<p class="disc"><strong>{{ disclaimer }}</strong> Paper trading = rekomendasi BUY yang APPROVED, dicatat seolah dieksekusi di harga
+entry. Backtest = simulasi historis aturan yang sama dengan sinyal live. Kinerja masa lalu tidak menjamin hasil masa depan.</p>
+
+<h2>Paper trading</h2>
+<div class="wrap"><table>
+<tr><th>Cakupan</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Expectancy %/trade</th><th>Profit factor</th><th>Max DD (R)</th><th>Max DD %</th><th>Total return %</th></tr>
+{{ mrow("Semua pasar", overall) }}
+{% for m in markets %}{{ mrow(m, per_market[m].metrics) }}{% endfor %}
+</table></div>
+<ul>{% for m in markets %}{% set b = per_market[m].benchmark %}{% if b %}
+<li><strong>{{ m }} vs {{ b.symbol }}</strong> (buy &amp; hold {{ b.start }} → {{ b.end }}): {{ b.return_pct | num(2) }}% · max DD {{ b.max_drawdown_pct | num(2) }}% · data {{ b.provider }} ({{ b.freshness }}){% if b.note %} · {{ b.note }}{% endif %}</li>
+{% endif %}{% endfor %}</ul>
+
+<h3>Posisi terbuka ({{ open | length }})</h3>
+{% if open %}<div class="wrap"><table>
+<tr><th>Ticker</th><th>Pasar</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Lembar</th><th>Harga terakhir</th><th>R belum terealisasi</th><th>%</th><th>Sesi</th><th>Sejak</th></tr>
+{% for t in open %}<tr><td>{{ t.ticker }}</td><td>{{ t.market }}</td><td>{{ t.setup or "-" }}</td><td>{{ t.entry_price | money(t.currency) }}</td>
+<td>{{ t.stop_loss | money(t.currency) }}</td><td>{{ t.target | money(t.currency) }}</td><td>{{ t.shares }}</td><td>{{ t.last_price | money(t.currency) }}</td>
+<td>{{ t.unrealized_r | num(2) }}</td><td>{{ t.unrealized_pct | num(2) }}</td><td>{{ t.sessions_held or "-" }}</td><td>{{ t.entry_at | wib }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">Tidak ada posisi paper terbuka.</p>{% endif %}
+
+<h3>Trade selesai (terbaru)</h3>
+{% if closed %}<div class="wrap"><table>
+<tr><th>Ticker</th><th>Pasar</th><th>Entry</th><th>Exit</th><th>Alasan</th><th>R</th><th>Return %</th><th>P/L</th><th>P/L IDR</th><th>Sesi</th><th>Keluar</th></tr>
+{% for t in closed %}<tr><td>{{ t.ticker }}</td><td>{{ t.market }}</td><td>{{ t.entry_price | money(t.currency) }}</td><td>{{ t.exit_price | money(t.currency) }}</td>
+<td>{{ t.exit_reason }}</td><td>{{ t.r_multiple | num(2) }}</td><td>{{ t.return_pct | num(2) }}</td><td>{{ t.pnl | money(t.currency) }}</td>
+<td>{{ t.pnl_idr | money("IDR") }}</td><td>{{ t.sessions_held or "-" }}</td><td>{{ t.exit_at | wib }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">Belum ada trade paper yang selesai.</p>{% endif %}
+
+<h2>Backtest terakhir per setup</h2>
+{% if backtests %}<div class="wrap"><table>
+<tr><th>Pasar</th><th>Setup</th><th>Periode</th><th>Ticker</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Expectancy %/trade</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th><th>Benchmark</th><th>Benchmark %</th></tr>
+{% for b in backtests %}{% set m = b.metrics %}<tr><td>{{ b.market }}</td><td>{{ b.setup }}</td><td>{{ b.period_start }} → {{ b.period_end }}</td><td>{{ b.tickers | length }}</td>
+<td>{{ m.trades }}</td><td>{{ m.win_rate_pct | num(1) }}</td><td>{{ m.avg_r | num(2) }}</td><td>{{ m.expectancy_pct | num(2) }}</td><td>{{ m.profit_factor | num(2) }}</td>
+<td>{{ m.max_drawdown_pct | num(2) }}</td><td>{{ m.total_return_pct | num(2) }}</td><td>{{ b.benchmark.symbol }}</td><td>{{ b.benchmark.return_pct | num(2) }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted">Asumsi: entry di open sesi setelah sinyal, satu posisi per ticker, biaya &amp; slippage dari config/evaluation.yaml,
+bar sama = stop dulu. Total return backtest mengasumsikan semua sinyal diambil berurutan dengan risiko tetap per trade, tanpa batas eksposur portofolio.</p>
+{% else %}<p class="muted">Belum ada backtest. Jalankan <code>aldef backtest --market IDX</code>.</p>{% endif %}
+
+<p class="disc">{{ disclaimer }}</p>
+</body>
+</html>

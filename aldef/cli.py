@@ -18,10 +18,12 @@ db_app = typer.Typer(help="Database (MySQL) & migrasi")
 symbols_app = typer.Typer(help="Daftar simbol/emiten")
 scheduler_app = typer.Typer(help="Scheduler per pasar berbasis kalender bursa")
 telegram_app = typer.Typer(help="Bot Telegram (notifikasi & Approve/Reject)")
+paper_app = typer.Typer(help="Paper trading rekomendasi APPROVED (Fase 3)")
 app.add_typer(db_app, name="db")
 app.add_typer(symbols_app, name="symbols")
 app.add_typer(scheduler_app, name="scheduler")
 app.add_typer(telegram_app, name="telegram")
+app.add_typer(paper_app, name="paper")
 
 # Konsol Windows sering bukan UTF-8; paksa agar karakter seperti '—' tidak rusak/crash.
 for stream in (sys.stdout, sys.stderr):
@@ -421,6 +423,103 @@ def scheduler_status(limit: int = typer.Option(10, "--limit")):
                    f"{r.status:7} {r.run_id or ''} {r.error or ''}")
     if not rows:
         typer.echo("  (belum ada)")
+
+
+@app.command("backtest")
+def backtest_cmd(market: str = typer.Option(..., "--market", "-m", help="NASDAQ | NYSE | IDX"),
+                 setup: list[str] = typer.Option(None, "--setup", "-s", help="Batasi setup (bisa berulang)"),
+                 ticker: list[str] = typer.Option(None, "--ticker", "-t", help="Batasi ticker (default watchlist)"),
+                 years: float = typer.Option(None, "--years", help="Panjang histori (default config)"),
+                 no_db: bool = typer.Option(False, "--no-db", help="Jangan simpan ke database")):
+    """Backtest setiap setup per pasar (biaya & slippage dari config/evaluation.yaml)."""
+    from aldef.evaluation import backtest
+    from aldef.evaluation import report as perf_report
+
+    cfg = load_config()
+    market = _market_opt(market)
+    svc = _services(cfg, no_db)
+    typer.echo(f"Backtest {market}: mengambil histori {years or cfg.evaluation.backtest.years} tahun ...")
+    results = backtest.run_backtest(cfg, svc.md, market, setup_names=setup or None,
+                                    tickers=[t.upper() for t in ticker] if ticker else None, years=years,
+                                    engine=svc.engine, events=svc.events)
+    def f(v, d=2, suffix=""):
+        return "-" if v is None else f"{v:.{d}f}{suffix}"
+
+    for r in results:
+        m, b = r.metrics, r.benchmark
+        typer.echo("")
+        typer.secho(f"{market} · {r.setup}  ({r.period_start} → {r.period_end}, {len(r.tickers)} ticker)", bold=True)
+        typer.echo(f"  trade {m['trades']} · win rate {f(m['win_rate_pct'], 1, '%')} · rata-rata R {f(m['avg_r'])} · "
+                   f"expectancy {f(m['expectancy_pct'], 2, '%')}/trade · profit factor {f(m['profit_factor'])}")
+        typer.echo(f"  max drawdown {f(m['max_drawdown_r'], 1, 'R')} / {f(m['max_drawdown_pct'], 1, '%')} · "
+                   f"total return {f(m['total_return_pct'], 1, '%')} (risiko {m.get('risk_per_trade_pct', '-')}%/trade)"
+                   f" · posisi masih terbuka {len(r.open_trades)}")
+        typer.echo(f"  benchmark {b['symbol']} buy & hold: {f(b['return_pct'], 1, '%')} "
+                   f"(max drawdown {f(b['max_drawdown_pct'], 1, '%')}) {b.get('note', '')}")
+        if r.skipped:
+            typer.echo(f"  sinyal dilewati: {r.skipped}")
+        if r.data_issues:
+            typer.secho(f"  data bermasalah ({len(r.data_issues)} ticker, tidak ikut diuji): "
+                        f"{', '.join(sorted(r.data_issues))} — detail di logs/ & tabel backtest_runs", fg="yellow")
+    if svc.engine is not None:
+        for p in perf_report.write(perf_report.build(svc.engine, cfg, svc.md), cfg):
+            typer.echo(f"Laporan: {p}")
+    typer.echo("\nCatatan: hasil backtest bukan jaminan kinerja masa depan.")
+
+
+@paper_app.command("sync")
+def paper_sync():
+    """Perbarui paper trading: buka posisi dari BUY APPROVED, cek stop/target/timeout/SELL."""
+    from aldef.evaluation import paper
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    res = paper.sync(svc)
+    typer.echo(f"Dibuka: {res.opened or '-'} · ditutup: {res.closed or '-'} · masih terbuka: {res.still_open}")
+    for s in res.skipped:
+        typer.secho(f"  {s}", fg="yellow")
+
+
+@paper_app.command("list")
+def paper_list(status: str = typer.Option(None, "--status", help="open | closed")):
+    """Daftar posisi paper trading."""
+    from aldef.evaluation import paper
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    tz = cfg.settings.app.display_timezone
+    rows = paper.trades(svc.engine, status)
+    for t in rows:
+        typer.echo(f"{t['ticker']:9} {t['market']:6} {t['status']:6} entry {t['entry_price']:.4g} stop {t['stop_loss']:.4g} "
+                   f"target {t['target']:.4g} · {fmt_display(t['entry_at'], tz)}"
+                   + (f" → {t['exit_reason']} R={t['r_multiple']:.2f}" if t["status"] == "closed" and t["r_multiple"] is not None else ""))
+    if not rows:
+        typer.echo("Belum ada posisi paper. Approve rekomendasi BUY lalu jalankan `aldef paper sync`.")
+
+
+@app.command("performance")
+def performance_cmd():
+    """Tulis laporan kinerja (paper trading + backtest terakhir + benchmark)."""
+    from aldef.evaluation import report as perf_report
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    ctx = perf_report.build(svc.engine, cfg, svc.md)
+    o = ctx["overall"]
+
+    def f(v, d=2, suffix=""):
+        return "-" if v is None else f"{v:.{d}f}{suffix}"
+
+    typer.echo(f"Paper trading: {o['trades']} trade selesai · win rate {f(o['win_rate_pct'], 1, '%')} · "
+               f"rata-rata R {f(o['avg_r'])} · max drawdown {f(o['max_drawdown_pct'], 1, '%')} · "
+               f"posisi terbuka {len(ctx['open'])}")
+    for b in ctx["backtests"]:
+        m = b["metrics"]
+        typer.echo(f"Backtest {b['market']:6} {b['setup']:16} trade {m['trades']:4} · win {f(m['win_rate_pct'], 1, '%'):>6} · "
+                   f"R {f(m['avg_r']):>6} · total {f(m['total_return_pct'], 1, '%'):>7} · "
+                   f"vs {b['benchmark']['symbol']} {f(b['benchmark']['return_pct'], 1, '%')} · {len(b['tickers'])} ticker")
+    for p in perf_report.write(ctx, cfg):
+        typer.echo(f"Laporan: {p}")
 
 
 @app.command("web")

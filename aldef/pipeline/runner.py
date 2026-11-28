@@ -156,6 +156,7 @@ class MarketRun:
     ipo_error: str | None = None
     report_paths: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    paper: object | None = None                 # evaluation.paper.SyncResult (job postclose)
 
     @property
     def recommendations(self) -> list[Recommendation]:
@@ -356,6 +357,19 @@ def run_market(svc: Services, market: str, job: str, *, tickers: list[str] | Non
             except Exception as exc:
                 run.ipo_error = str(exc)
                 svc.events.log("ipo_error", "WARNING", run_id=run.run_id, market=market, error=str(exc))
+        if job == "postclose" and svc.engine is not None:
+            # Fase 3: perbarui paper trading (APPROVED) & laporan kinerja setelah sesi ditutup.
+            try:
+                from aldef.evaluation import paper
+                from aldef.evaluation import report as perf_report
+
+                run.paper = paper.sync(svc)
+                run.report_paths += [str(p) for p in perf_report.write(
+                    perf_report.build(svc.engine, cfg, svc.md, now), cfg)]
+            except Exception as exc:
+                run.errors.append(f"paper/performance: {exc!r}")
+                svc.events.log("paper_sync_failed", "ERROR", run_id=run.run_id, error=repr(exc),
+                               trace=traceback.format_exc(limit=6))
     except Exception as exc:
         status, error = "error", repr(exc)
         run.errors.append(repr(exc))
@@ -367,7 +381,7 @@ def run_market(svc: Services, market: str, job: str, *, tickers: list[str] | Non
         if write_report and status == "ok":
             from aldef.reporting.render import write_reports
 
-            run.report_paths = [str(p) for p in write_reports(run, cfg)]
+            run.report_paths = [str(p) for p in write_reports(run, cfg)] + run.report_paths
         repo.finish_run(svc.engine, run_id=run.run_id, finished_at=run.finished_at, status=status, error=error)
         svc.events.log("run_finished", run_id=run.run_id, status=status,
                        recommendations=len(run.recommendations), errors=len(run.errors),

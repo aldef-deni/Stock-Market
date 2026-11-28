@@ -165,3 +165,11 @@ def test_webhook_disabled_without_secret(make_svc_factory, dash_env):
     svc = make_svc_factory(NOW)
     c = TestClient(create_app(svc.cfg, svc.engine, https_only=False, telegram_env=tg.TelegramEnv("T", OWNER, "")))
     assert c.post("/telegram/webhook", json={}).status_code == 404
+
+
+def test_hasil_page(world):
+    svc, run, c, _ = world
+    assert c.get("/hasil", follow_redirects=False).status_code == 303
+    login(c)
+    r = c.get("/hasil")
+    assert r.status_code == 200 and "Paper trading" in r.text and "Backtest terakhir" in r.text

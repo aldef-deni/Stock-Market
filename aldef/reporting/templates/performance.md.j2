@@ -1,0 +1,65 @@
+{% macro mrow(label, m) %}| {{ label }} | {{ m.trades }} | {{ m.win_rate_pct | num(1) }} | {{ m.avg_r | num(2) }} | {{ m.expectancy_pct | num(2) }} | {{ m.profit_factor | num(2) }} | {{ m.max_drawdown_r | num(2) }} | {{ m.max_drawdown_pct | num(2) }} | {{ m.total_return_pct | num(2) }} |{% endmacro %}
+# Laporan Kinerja — {{ generated_at | wib }}
+
+> **{{ disclaimer }}**
+> Paper trading = rekomendasi BUY yang **APPROVED**, dicatat seolah dieksekusi di harga entry. Backtest =
+> simulasi historis aturan setup yang sama dengan sinyal live. Kinerja masa lalu tidak menjamin hasil masa depan.
+
+Kurva ekuitas & drawdown % memakai asumsi risiko **{{ risk_pct }}% ekuitas per trade** (dimajemukkan).
+
+## Paper trading
+
+| Cakupan | Trade | Win rate % | Rata-rata R | Expectancy %/trade | Profit factor | Max DD (R) | Max DD % | Total return % |
+|---|---|---|---|---|---|---|---|---|
+{{ mrow("Semua pasar", overall) }}
+{% for m in markets %}{% set pm = per_market[m] %}
+{{ mrow(m, pm.metrics) }}
+{% endfor %}
+
+{% for m in markets %}{% set b = per_market[m].benchmark %}{% if b %}
+- **{{ m }} vs {{ b.symbol }}** (buy & hold {{ b.start }} → {{ b.end }}): {{ b.return_pct | num(2) }}% · max DD {{ b.max_drawdown_pct | num(2) }}% · data {{ b.provider }} ({{ b.freshness }}){% if b.note %} · {{ b.note }}{% endif %}
+
+{% endif %}{% endfor %}
+
+### Posisi terbuka ({{ open | length }})
+
+{% if open %}
+| Ticker | Pasar | Setup | Entry | Stop | Target | Lembar | Harga terakhir | R belum terealisasi | % | Sesi | Sejak |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+{% for t in open %}
+| {{ t.ticker }} | {{ t.market }} | {{ t.setup or "-" }} | {{ t.entry_price | money(t.currency) }} | {{ t.stop_loss | money(t.currency) }} | {{ t.target | money(t.currency) }} | {{ t.shares }} | {{ t.last_price | money(t.currency) }} | {{ t.unrealized_r | num(2) }} | {{ t.unrealized_pct | num(2) }} | {{ t.sessions_held or "-" }} | {{ t.entry_at | wib }} |
+{% endfor %}
+{% else %}
+Tidak ada posisi paper terbuka.
+{% endif %}
+
+### Trade selesai (terbaru)
+
+{% if closed %}
+| Ticker | Pasar | Entry | Exit | Alasan | R | Return % | P/L | P/L IDR | Sesi | Keluar |
+|---|---|---|---|---|---|---|---|---|---|---|
+{% for t in closed %}
+| {{ t.ticker }} | {{ t.market }} | {{ t.entry_price | money(t.currency) }} | {{ t.exit_price | money(t.currency) }} | {{ t.exit_reason }} | {{ t.r_multiple | num(2) }} | {{ t.return_pct | num(2) }} | {{ t.pnl | money(t.currency) }} | {{ t.pnl_idr | money("IDR") }} | {{ t.sessions_held or "-" }} | {{ t.exit_at | wib }} |
+{% endfor %}
+{% else %}
+Belum ada trade paper yang selesai.
+{% endif %}
+
+## Backtest terakhir per setup
+
+{% if backtests %}
+| Pasar | Setup | Periode | Ticker | Trade | Win rate % | Rata-rata R | Expectancy %/trade | Profit factor | Max DD % | Total return % | Benchmark | Benchmark % |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+{% for b in backtests %}{% set m = b.metrics %}
+| {{ b.market }} | {{ b.setup }} | {{ b.period_start }} → {{ b.period_end }} | {{ b.tickers | length }} | {{ m.trades }} | {{ m.win_rate_pct | num(1) }} | {{ m.avg_r | num(2) }} | {{ m.expectancy_pct | num(2) }} | {{ m.profit_factor | num(2) }} | {{ m.max_drawdown_pct | num(2) }} | {{ m.total_return_pct | num(2) }} | {{ b.benchmark.symbol }} | {{ b.benchmark.return_pct | num(2) }} |
+{% endfor %}
+
+Asumsi backtest: entry di open sesi setelah sinyal, satu posisi per ticker, biaya & slippage dari
+`config/evaluation.yaml`, aturan bar sama = stop dulu. Catatan: total return backtest mengasumsikan
+semua sinyal diambil berurutan dengan risiko tetap per trade, tanpa batas eksposur portofolio.
+{% else %}
+Belum ada backtest. Jalankan `aldef backtest --market IDX`.
+{% endif %}
+
+---
+_{{ disclaimer }}_

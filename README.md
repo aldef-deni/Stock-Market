@@ -318,10 +318,41 @@ Pasang reverse proxy HTTPS (nginx/Caddy) ke `127.0.0.1:8000`. Rahasia hanya di `
 > Catatan: `Dockerfile` dan `docker-compose.yml` belum diuji di lingkungan pengembangan (Docker tidak
 > terpasang); uji di server sebelum dipakai produksi.
 
-## Roadmap
+## Fase 3 — Evaluasi
 
-- **Fase 3 — Evaluasi:** backtest per setup (biaya & slippage), paper trading untuk rekomendasi
-  APPROVED, laporan kinerja (win rate, rata-rata R, max drawdown, expectancy, vs ^GSPC/^IXIC/^JKSE).
+Konfigurasi di `config/evaluation.yaml`: biaya beli/jual & slippage per pasar (**cek ulang ke broker
+Anda**), aturan backtest, dan aturan paper trading.
+
+### Backtest
+
+```bash
+aldef backtest --market IDX                       # semua setup, watchlist, 5 tahun
+aldef backtest --market NASDAQ --setup breakout_volume --years 3
+aldef backtest --market NYSE --ticker KO --ticker JPM
+```
+
+Backtest memakai **logika aturan yang sama persis** dengan sinyal live (indikator dihitung sekali,
+aturan dievaluasi per bar; dibuktikan oleh test konsistensi — tidak ada lookahead). Asumsi:
+sinyal di close bar t → entry di **open bar t+1** (+ slippage); satu posisi per ticker; stop/target dari
+sinyal dibulatkan ke tick; sinyal dilewati bila R:R < minimum atau open sudah melewati stop/target;
+exit di stop/target/gap/timeout (20 sesi); bila stop & target tersentuh di bar yang sama → stop
+(konservatif); biaya dikurangkan dari R. Hasil tersimpan di tabel `backtest_runs`.
+
+### Paper trading
+
+Setiap rekomendasi **BUY yang APPROVED** otomatis dicatat sebagai posisi simulasi di harga entry
+(job postclose, atau manual `aldef paper sync`). Posisi ditutup oleh aturan exit yang sama dengan
+backtest, atau oleh rekomendasi **SELL yang APPROVED** untuk saham tersebut. Hanya sesi yang dibuka
+**setelah** keputusan Anda yang dihitung. `aldef paper list` menampilkan posisi.
+
+### Laporan kinerja
+
+`aldef performance` (otomatis tiap job postclose) menulis `reports/YYYY-MM-DD_ALL_performance.md/.html`:
+win rate, rata-rata R, expectancy, profit factor, max drawdown (R & %), total return dengan risiko tetap
+per trade, posisi terbuka, trade selesai, backtest terakhir per setup, dan perbandingan buy & hold
+indeks acuan (^JKSE untuk IDX, ^IXIC untuk NASDAQ, ^GSPC untuk NYSE). Di dashboard: menu **Hasil**.
+
+> Kinerja masa lalu (backtest maupun paper trading) tidak menjamin hasil masa depan.
 
 ---
 

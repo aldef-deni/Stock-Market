@@ -38,7 +38,7 @@ from aldef.core.timeutil import fmt_display, utcnow
 from aldef.reporting.render import DISCLAIMER, money, num
 
 TEMPLATES = Path(__file__).parent / "templates"
-REPORT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}_(IDX|NASDAQ|NYSE)_[a-z]+\.html$")
+REPORT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}_(IDX|NASDAQ|NYSE|ALL)_[a-z]+\.html$")
 STATUSES = ("PENDING", "APPROVED", "REJECTED", "BLOCKED")
 MARKETS = ("IDX", "NASDAQ", "NYSE")
 
@@ -252,6 +252,15 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         stmt = (sa.select(d, r.c.ticker, r.c.market, r.c.action, r.c.setup, r.c.entry, r.c.currency)
                 .join(r, r.c.id == d.c.recommendation_id).order_by(d.c.decided_at.desc()).limit(200))
         return page(request, "decisions.html.j2", rows=repo.fetch_all(engine, stmt))
+
+    @app.get("/hasil", response_class=HTMLResponse)
+    def hasil(request: Request):
+        require_login(request)
+        from aldef.evaluation import report as perf_report
+
+        # Tanpa akses provider (cepat): benchmark paper ada di laporan kinerja; backtest dari database.
+        ctx = perf_report.build(engine, cfg, md=None)
+        return page(request, "hasil.html.j2", **ctx)
 
     @app.get("/runs", response_class=HTMLResponse)
     def runs(request: Request):
