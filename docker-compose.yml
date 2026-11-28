@@ -1,4 +1,4 @@
-# Deploy dengan Docker (VPS). Untuk hosting cPanel, lihat README bagian "Deploy ke cPanel".
+# Deploy dengan Docker (VPS). Untuk hosting cPanel, lihat docs/PANDUAN.md bagian "Deploy ke cPanel".
 #
 #   docker compose run --rm migrate          # buat/perbarui tabel database
 #   docker compose up -d web scheduler       # dashboard + scheduler

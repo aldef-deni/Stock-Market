@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDE_PREFIXES = ("tests/", "scripts/")
+EXCLUDE_PREFIXES = ("tests/", "scripts/", "docs/")
 EXCLUDE_FILES = {".gitattributes"}
 # File data yang Anda isi/kelola sendiri di server: default TIDAK ikut agar tidak tertimpa.
 USER_DATA = {"data/idx_emiten.csv", "data/idx_disclosures.csv", "data/ipo_idx.csv"}

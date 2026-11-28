@@ -1,377 +1,139 @@
-# Aldef Market Reader
+<p align="center">
+  <a href="https://market.aldef.tech" target="_blank">
+    <img src="docs/images/aldef-landscape02.png" width="520" alt="Logo Aldef Tech">
+  </a>
+</p>
 
-Sistem riset saham **NASDAQ, NYSE (USD)** dan **IDX (IDR)** yang berjalan otomatis dan sepenuhnya
-**berbasis aturan (rule-based)**. Sistem membaca kondisi pasar, sinyal teknikal, berita/filing,
-portofolio, dan IPO, lalu menghasilkan rekomendasi yang **menunggu keputusan pemilik**.
+<p align="center">
+  <strong>Aldef Stock Market — Riset Saham Berbasis Aturan untuk NASDAQ, NYSE & IDX.</strong>
+</p>
 
-> **⚠️ Alat bantu riset, bukan saran keuangan.**
-> Semua sinyal berasal dari rumus dan aturan yang bisa diperiksa, memakai data gratis yang bisa
-> telat atau salah. Sistem **tidak** mengeksekusi order dan **tidak** terhubung ke broker.
-> Keputusan akhir dan risikonya sepenuhnya di tangan Anda.
+<p align="center">
+  <a href="https://market.aldef.tech"><img src="https://img.shields.io/badge/Dashboard-market.aldef.tech-0ea5e9?style=flat-square" alt="Dashboard market.aldef.tech"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11 atau lebih baru">
+  <img src="https://img.shields.io/badge/FastAPI-0.110%2B-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/SQLAlchemy-2-D71F00?style=flat-square&logo=sqlalchemy&logoColor=white" alt="SQLAlchemy 2">
+  <img src="https://img.shields.io/badge/MySQL%20%2F%20MariaDB-8%20%2F%2010.11-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL 8 atau MariaDB 10.11">
+  <img src="https://img.shields.io/badge/Rule--based-Tanpa_AI_saat_runtime-7c3aed?style=flat-square" alt="Rule-based, tanpa AI saat runtime">
+</p>
 
----
+## Tentang Aldef Stock Market
 
-## Prinsip
+**Aldef Stock Market** adalah platform riset saham yang berjalan otomatis dan **sepenuhnya berbasis aturan (rule-based)**. Setiap sinyal dihasilkan dari rumus, indikator, dan aturan yang bisa diuji — **tidak ada pemanggilan AI/LLM saat runtime** dan **tidak ada eksekusi order ke broker**. Platform menghasilkan sinyal dan rekomendasi; keputusan akhir selalu di tangan pemilik melalui **Owner Approval**.
 
-| Prinsip | Penerapan |
-|---|---|
-| Tanpa AI saat runtime | Tidak ada pemanggilan LLM/AI. Semua analisa dari indikator & aturan di `config/`. |
-| Alasan selalu lengkap | Setiap rekomendasi memuat daftar aturan **lulus** dan **gagal** beserta nilai aktual, ambang, sumber, dan waktu data. |
-| Risk tidak bisa ditawar | Satu saja aturan risk gagal → `risk_verdict: BLOCK` → status `BLOCKED` (tidak bisa di-approve; juga dijaga constraint database). |
-| Setiap angka punya sumber | Provider, timestamp data (`as_of`), dan URL berita/filing ikut tersimpan. |
-| Data tidak ditebak | Data kosong/telat ditandai `missing`/`stale`. Tidak ada pengisian otomatis (no forward-fill). Data `stale` tidak pernah memicu sinyal. |
-| Semua tercatat | Event ditulis ke `logs/events-YYYYMMDD.jsonl` **dan** tabel `events` di database. |
-| Waktu | Disimpan dalam **UTC**. Dashboard menampilkan waktu di **zona waktu browser pengguna** (dari pengaturan perangkat, tanpa izin lokasi), bisa diganti ke WIB/UTC di footer; laporan file & CLI memakai **WIB (Asia/Jakarta)**. Jam bursa, hari libur, dan DST dari library kalender bursa — tidak di-hard-code. |
+Pasar yang dicakup: **NASDAQ** dan **NYSE** (Amerika Serikat, USD) serta **IDX** (Bursa Efek Indonesia, IDR).
 
-## Arsitektur
+### Prinsip platform
 
+- **Alasan selalu lengkap** — setiap rekomendasi memuat daftar aturan yang lulus dan gagal, beserta nilai aktual dan ambangnya.
+- **Risk tidak bisa ditawar** — satu saja aturan risk gagal, rekomendasi berstatus `BLOCKED` dan tidak bisa di-approve.
+- **Setiap angka punya sumber** — provider, waktu data, dan URL berita/filing ikut tersimpan.
+- **Data tidak ditebak** — data kosong atau telat ditandai `missing`/`stale`, tidak diisi otomatis, dan tidak pernah memicu sinyal.
+- **Semua tercatat** — setiap event ditulis ke log JSONL dan database.
+- **Waktu konsisten** — disimpan dalam UTC; jam bursa, hari libur, dan DST dari kalender bursa (bukan hard-code).
+
+## Fitur Utama
+
+### Analisa pasar
+- **Regime pasar** (risk-on / neutral / risk-off) dari posisi indeks terhadap MA50/MA200, VIX, yield US 10Y, dan USD/IDR.
+- **Sinyal teknikal**: RSI, EMA/SMA, MACD, ATR, volume relatif, breakout, support/resistance — setup didefinisikan di config (`breakout_volume`, `pullback_ema`).
+- **Berita & katalis**: RSS, filing resmi SEC EDGAR 8-K, keterbukaan informasi IDX; tagging kata kunci (earnings, dividen, merger, buyback, rights issue, suspensi) dan skor sentimen kamus.
+- **Portofolio** multi-mata uang: P/L dalam USD & IDR, sinyal keluar (stop/target/tren patah), jadwal dividen.
+- **IPO & listing baru**: kalender IPO dan statistik return hari ke-1/5/20 setelah listing.
+
+### Proteksi modal (risk)
+- Modal per mata uang atau total IDR dengan kurs harian; batas loss per trade, jumlah posisi, eksposur sektor & pasar.
+- Sizing otomatis: per lembar untuk saham AS, per **lot (100 lembar)** untuk IDX, dibulatkan ke bawah.
+- Fraksi harga (tick size), batas ARA/ARB IDX, reward:risk minimum, blokir saat risk-off, earnings dekat, atau saham disuspensi.
+
+### Rekomendasi & Owner Approval
+- Rekomendasi `BUY` / `SELL` / `WATCH` dengan entry, stop loss, target, jumlah, max loss (termasuk dalam IDR), dan skor per modul.
+- Keputusan **Approve / Reject** lewat dashboard, CLI, atau tombol di bot Telegram — hanya mengubah status, tanpa order ke broker.
+
+### Dashboard web — [market.aldef.tech](https://market.aldef.tech)
+- Ringkasan regime, rekomendasi menunggu keputusan, jadwal & job, laporan harian, dan halaman hasil.
+- **Halaman detail saham** dengan **chart interaktif** (candlestick, EMA20/50/200, volume, RSI, MACD, penanda sinyal, garis entry/stop/target) dan tombol **Analisa sekarang**.
+- **Refresh rekomendasi** per pasar yang berjalan di latar belakang.
+- Waktu otomatis mengikuti zona waktu browser pengguna; tampilan responsif untuk ponsel; tema terang & gelap.
+- Keamanan: login wajib, CSRF, cookie aman, CSP ketat, tanpa script pihak ketiga.
+
+### Otomasi & notifikasi
+- **Scheduler per pasar** berbasis kalender bursa (XNYS & XIDX): premarket, intraday opsional, postclose — cukup satu cron tiap 5 menit.
+- **Bot Telegram**: ringkasan run, rekomendasi baru dengan tombol Approve/Reject, serta perintah `/status`, `/pending`, `/watchlist`, `/report`.
+
+### Evaluasi
+- **Backtest** setiap setup per pasar dengan biaya transaksi & slippage — memakai logika aturan yang sama persis dengan sinyal live.
+- **Paper trading** otomatis untuk rekomendasi yang di-approve.
+- **Laporan kinerja**: win rate, rata-rata R, expectancy, profit factor, max drawdown, dan perbandingan dengan indeks acuan (^GSPC/^IXIC untuk AS, ^JKSE untuk IDX).
+
+## Cara Kerja
+
+```mermaid
+flowchart LR
+    A[Kalender bursa<br/>XNYS / XIDX] --> B[Scheduler]
+    B --> C[Market<br/>regime]
+    C --> D[Trading<br/>setup & indikator]
+    D --> E[News<br/>RSS & filing]
+    E --> F[Portfolio<br/>eksposur]
+    F --> G[Scoring]
+    G --> H{Risk}
+    H -- PASS --> I[PENDING]
+    H -- BLOCK --> J[BLOCKED]
+    I --> K[Owner Approval<br/>Dashboard / Telegram]
+    K -- APPROVED --> L[Paper trading &<br/>laporan kinerja]
 ```
-aldef/
-├── core/         config (Pydantic), model, kalender bursa, waktu, FX, DB (SQLAlchemy+Alembic), event log
-├── providers/    interface data + implementasi: yfinance, Nasdaq Trader, RSS, SEC EDGAR, CSV IDX, kalender IPO
-├── modules/
-│   ├── market     regime risk-on/neutral/risk-off (indeks vs MA50/MA200, VIX, US10Y, USD/IDR)
-│   ├── trading    indikator (RSI, EMA/SMA, MACD, ATR, volume relatif, S/R) + setup dari config
-│   ├── risk       aturan proteksi modal hard-coded → PASS/BLOCK, sizing per lembar / per lot
-│   ├── news       RSS + filing resmi, tagging kata kunci, sentimen kamus (bisa dimatikan)
-│   ├── portfolio  posisi multi-mata uang, P/L USD & IDR, sinyal keluar, dividen
-│   └── ipo        kalender IPO + return hari ke-1/5/20 setelah listing
-├── pipeline/     orchestrator (runner), scoring, factory
-├── reporting/    laporan harian Markdown + HTML
-└── migrations/   migrasi skema database (Alembic)
-```
 
-Alur satu run (`aldef run --market IDX --job premarket`):
+## Teknologi
 
-1. **market** → regime pasar
-2. kurs **USD/IDR**
-3. **portfolio** → valuasi & eksposur
-4. per ticker (watchlist + posisi): **trading** → **news** → skor **portfolio** → **scoring** → **risk**
-5. rekomendasi `PENDING` / `BLOCKED` → database (tidak dobel untuk sesi data yang sama)
-6. **IPO** (job premarket), dividen mendatang, laporan di `reports/`
+| Area | Teknologi |
+| --- | --- |
+| Bahasa | Python 3.11+ |
+| Backend & dashboard | FastAPI, Jinja2, Starlette sessions |
+| Data & indikator | pandas, NumPy, PyArrow (cache Parquet) |
+| Kalender bursa | exchange_calendars (XNYS, XIDX) |
+| Database | MySQL 8 / MariaDB 10.11 via SQLAlchemy 2 & Alembic |
+| Sumber data | yfinance, Nasdaq Trader, SEC EDGAR, RSS (feedparser) |
+| Chart | TradingView Lightweight Charts 5.3 (Apache-2.0, di-host sendiri) |
+| CLI | Typer |
+| Deploy | cPanel Setup Python App (Passenger / LiteSpeed) atau Docker Compose |
+| Testing | pytest |
 
-## Persyaratan
+## Mulai Cepat
 
-- Python **3.11+** (sudah dites dengan Python 3.14)
-- **MySQL 8** (InnoDB, utf8mb4)
-- Koneksi internet untuk data
-
-## Instalasi
-
-```powershell
-cd "Stock Market Aldef"
-python -m venv .venv
-.\.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-copy .env.example .env               # Linux/macOS: cp .env.example .env
-```
-
-Buat database & user MySQL:
-
-```sql
-CREATE DATABASE aldef CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'aldef'@'%' IDENTIFIED BY 'ganti-password-kuat';
-GRANT ALL PRIVILEGES ON aldef.* TO 'aldef'@'%';
-```
-
-Isi `.env`, lalu jalankan migrasi:
-
-```ini
-DATABASE_URL=mysql+pymysql://aldef:ganti-password-kuat@localhost:3306/aldef?charset=utf8mb4
-EDGAR_USER_AGENT=NamaAnda email-anda@contoh.com
-```
-
-```powershell
-aldef db check        # koneksi, revisi skema, jumlah baris per tabel
-aldef db upgrade      # buat/perbarui tabel
-aldef config-check
-```
-
-> **Lokasi project.** `aldef` mencari folder project (yang berisi `config/` dan `.env`) dari
-> env `ALDEF_HOME`, lalu dari folder tempat perintah dijalankan. Di hosting/cron, jalankan
-> dari folder project atau set `ALDEF_HOME=/home/<user>/<folder-project>`.
-
-> Untuk mencoba tanpa MySQL, isi sementara `DATABASE_URL=sqlite:///data/aldef-dev.db`,
-> atau tambahkan `--no-db` pada `run`/`analyze` (tidak ada yang disimpan ke database).
-
-## Konfigurasi (`config/`)
-
-| File | Isi |
-|---|---|
-| `settings.yaml` | Pasar & kalender (XNYS / XIDX), provider, jeda request, cache, batas kesegaran data, jadwal job relatif terhadap open/close |
-| `watchlist.yaml` | Ticker yang di-scan per pasar (AS apa adanya, IDX berakhiran `.JK`) |
-| `market.yaml` | Indeks per pasar, ambang VIX, kenaikan yield 10Y, pelemahan rupiah, ambang skor regime |
-| `setups.yaml` | Setup trading (`breakout_volume`, `pullback_ema`) dan parameternya |
-| `risk.yaml` | Modal, batas loss/posisi/eksposur, R:R minimum, aturan blokir, lot, fraksi harga, ARA/ARB |
-| `news.yaml` | Feed RSS, EDGAR, file keterbukaan IDX, kamus tag & sentimen, filter relevansi |
-| `portfolio.yaml` | Lokasi file portofolio, aturan keluar (stop/target/EMA), jendela dividen |
-| `scoring.yaml` | Bobot skor modul dan ambang BUY/WATCH |
-
-Semua file divalidasi saat start; salah ketik atau nilai di luar batas langsung gagal dengan pesan jelas.
-
-> **Nilai regulasi wajib dicek ulang.** Fraksi harga (tick size), batas ARA/ARB, ukuran lot, dan
-> harga minimum di `risk.yaml` adalah titik awal. Ketentuan BEI/OJK dan SEC/FINRA bisa berubah —
-> cocokkan dengan aturan resmi terbaru sebelum mengandalkannya.
-
-### Aturan risk (semua wajib lulus)
-
-Data fresh · regime tidak termasuk daftar blokir (default `RISK_OFF`, `UNKNOWN`) · tidak disuspensi ·
-tidak ada earnings dalam N hari · stop loss & target ada · stop < entry < target · harga ≥ minimum ·
-harga kelipatan tick · entry dalam batas ARA/ARB (IDX) · R:R ≥ minimum · modal tersedia ·
-jumlah ≥ 1 lembar/lot · max loss ≤ batas · posisi terbuka < maksimum · belum memiliki saham tsb ·
-eksposur pasar & sektor ≤ batas.
-
-**Sizing:** `lembar = floor(modal × %risiko ÷ (entry − stop))`, dibatasi nilai posisi maksimum.
-AS per **1 lembar**, IDX dibulatkan ke bawah per **lot (100 lembar)**. Entry dibulatkan ke tick
-terdekat, stop & target ke bawah (konservatif).
-
-**Modal:** `per_currency` (USD untuk AS, IDR untuk IDX, dihitung terpisah) atau `total_idr`
-(satu modal IDR dibagi per wilayah; porsi AS dikonversi dengan kurs harian yang wajib fresh).
-
-## File data (`data/`)
-
-| File | Keterangan |
-|---|---|
-| `portfolio.json` | Posisi Anda (**tidak di-commit**). Salin dari `portfolio.example.json`. IDX: `unit: "lot"`, AS: `unit: "share"`. |
-| `idx_emiten.csv` | Daftar emiten IDX: `ticker,name,sector,board`. Perbarui manual dari daftar perusahaan tercatat di idx.co.id. |
-| `idx_disclosures.csv` | Keterbukaan informasi IDX: `date,ticker,title,url`. Diisi manual; suspensi di sini bisa memblokir sinyal. |
-| `ipo_idx.csv` | IPO IDX: `ticker,company,listing_date,offer_price,status,url`. |
-| `ohlcv/` | Cache harga Parquet (otomatis). |
-
-## Cara pakai
-
-```powershell
-# Jalankan job per pasar
+cp .env.example .env          # isi DATABASE_URL, kredensial dashboard, dll.
+aldef db upgrade && aldef db check
 aldef run --market IDX --job premarket
-aldef run --market NASDAQ --job postclose
-aldef run --market NYSE --job intraday          # data harian: hanya memeriksa ulang posisi
-
-# Full scan seluruh daftar simbol (lambat; hormati rate limit)
-aldef run --market NYSE --job premarket --full-scan --limit 200
-
-# Analisa satu ticker
-aldef analyze --ticker BBRI.JK
 aldef analyze --ticker AAPL
-aldef analyze --ticker AAPL --json              # format rekomendasi lengkap
-
-# Owner approval
-aldef recs --status PENDING
-aldef decide 20261128-NYSE-JNJ-001a94c2 approve --note "sesuai rencana"
-aldef decide 20261128-NYSE-JNJ-001a94c2 reject
-
-# Lain-lain
-aldef calendar --market NYSE --days 5            # sesi & jadwal job dalam WIB (DST otomatis)
-aldef symbols update --market NASDAQ             # daftar simbol dari Nasdaq Trader → database
-aldef config-check
-aldef -v run --market IDX --job premarket        # tampilkan log event di konsol
+aldef web                      # dashboard di http://127.0.0.1:8000
 ```
 
-### Status rekomendasi
+Panduan lengkap — konfigurasi, aturan risk, file data, jadwal, bot Telegram, deploy ke cPanel/Docker, backtest, dan pengujian — ada di **[docs/PANDUAN.md](docs/PANDUAN.md)**.
 
-| Status | Arti |
-|---|---|
-| `PENDING` | Lolos risk, menunggu keputusan Anda |
-| `APPROVED` / `REJECTED` | Sudah diputuskan (hanya dari `PENDING`, sekali saja) |
-| `BLOCKED` | Ada aturan risk yang gagal; alasannya di `risk_reasons`. Tidak bisa di-approve |
+## Disclaimer
 
-Action: `BUY` (setup terpicu & skor total ≥ ambang), `WATCH` (hampir terpicu), `SELL` (posisi yang
-dimiliki kena stop/target/tren patah). `HOLD` untuk posisi ditampilkan di laporan.
+> **Alat bantu riset, bukan saran keuangan.** Semua sinyal dihasilkan oleh aturan tanpa AI dan memakai data gratis yang bisa telat, tidak lengkap, atau salah. Platform tidak mengeksekusi order dan tidak terhubung ke broker. Kinerja masa lalu (backtest maupun paper trading) tidak menjamin hasil di masa depan. Investasi saham mengandung risiko kehilangan modal — keputusan dan risikonya sepenuhnya di tangan pengguna.
 
-### Jadwal
+## Kustomisasi
 
-Job dihitung dari kalender bursa (`exchange_calendars`: XNYS untuk NYSE/NASDAQ, XIDX untuk IDX),
-jadi hari libur dan pergantian DST AS otomatis tertangani. Contoh (WIB):
+<p align="center">
+  <strong>JIKA BERMINAT UNTUK KUSTOMISASI BISA MENGHUBUNGI DENI AFRIZAL</strong>
+</p>
 
-| Pasar | Premarket (60 mnt sebelum open) | Postclose (30 mnt setelah close) |
-|---|---|---|
-| IDX | 08:00 | 16:20 |
-| NYSE/NASDAQ (musim dingin AS) | 20:30 | 04:30 (hari berikutnya) |
-| NYSE/NASDAQ (musim panas AS) | 19:30 | 03:30 (hari berikutnya) |
+<p align="center">
+  <a href="https://wa.me/628128968609" target="_blank">
+    <img src="https://img.shields.io/badge/WhatsApp-Hubungi_Deni_Afrizal-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="Hubungi Deni Afrizal melalui WhatsApp">
+  </a>
+</p>
 
-Jadwal ini dijalankan otomatis oleh scheduler (lihat **Fase 2** di bawah). Cek waktunya dengan
-`aldef calendar --market NYSE` atau `aldef scheduler status`.
+## Kontak
 
-### Laporan & log
-
-- `reports/YYYY-MM-DD_<PASAR>_<job>.md` dan `.html` — regime beserta aturannya, rekomendasi,
-  alasan blokir, sumber berita, portofolio, dividen, IPO, dan bagian **Kualitas data**.
-- `logs/events-YYYYMMDD.jsonl` — setiap event (tanggal UTC). Salinannya ada di tabel `events`.
-
-## Sumber data & keterbatasan
-
-- **yfinance (Yahoo Finance) tidak resmi.** Data bisa telat, tidak lengkap, berubah format, atau
-  terkena rate limit/timeout. Kegagalan ditandai `missing`/`stale` dan tidak ditebak. Patuhi ToS Yahoo.
-- **RSS Yahoo** sering memuat berita sektor/umum. Filter relevansi hanya menilai item yang menyebut
-  ticker atau nama perusahaan.
-- **SEC EDGAR** mewajibkan User-Agent berisi nama + email (`EDGAR_USER_AGENT` di `.env`) dan
-  maksimal 10 request/detik. Tanpa User-Agent, EDGAR dilewati dan ditandai missing.
-- **IDX**: situs idx.co.id tidak di-scrape otomatis (anti-bot & ToS). Daftar emiten, keterbukaan
-  informasi, dan IPO diisi manual lewat CSV.
-- **Kalender IPO AS** memakai endpoint publik Nasdaq yang bukan API resmi dan bisa berubah.
-- **Kalender bursa** dari `exchange_calendars` hanya mencakup sekitar 1 tahun ke depan, dan libur
-  IDX tahun berikutnya bergantung pada SKB pemerintah. Perbarui library secara berkala. Jeda
-  siang IDX tidak dimodelkan (analisa memakai bar harian).
-- **Intraday** di Fase 1 hanya memeriksa ulang posisi, karena provider yang dipakai berbasis bar harian.
-
-## Pengujian
-
-```powershell
-pytest                    # unit + integrasi offline (tanpa jaringan)
-pytest -m network         # test yang mengakses yfinance
-pytest -m mysql           # test integrasi MySQL (isi TEST_DATABASE_URL di .env)
-```
-
-Cakupan test: indikator (dibandingkan dengan hitungan manual & implementasi referensi), sizing per
-lembar/lot, fraksi harga & ARA/ARB, konversi kurs, aturan risk termasuk 20+ kasus yang wajib BLOCK,
-kalender bursa (libur, DST, sesi IDX dalam WIB), regime pasar, news, portofolio, IPO, migrasi
-database, dan pipeline end-to-end dengan provider palsu.
-
-## Fase 2 — Otomasi, notifikasi & dashboard
-
-### Scheduler
-
-`aldef scheduler tick` menghitung job yang jatuh tempo dari kalender bursa, lalu menjalankannya:
-premarket (open − 60 menit), postclose (close + 30 menit), dan intraday bila diaktifkan. Setiap job
-hanya berjalan **sekali per sesi** — tick yang tumpang-tindih tidak menjalankan job dua kali (kunci di
-tabel `scheduled_jobs`). Karena jadwal dihitung dari kalender bursa, **zona waktu server dan cron
-tidak berpengaruh**; libur, half day, dan DST AS otomatis tertangani.
-
-```bash
-aldef scheduler tick --dry-run     # lihat job yang jatuh tempo sekarang
-aldef scheduler tick               # jalankan (dipasang di cron tiap 5 menit)
-aldef scheduler status             # jadwal berikutnya (WIB) + riwayat job
-aldef scheduler loop               # tick terus-menerus (Docker/VPS)
-```
-
-### Bot Telegram
-
-1. Buat bot lewat **@BotFather** → salin token ke `TELEGRAM_BOT_TOKEN` di `.env`.
-2. Cari chat ID Anda: kirim pesan apa saja ke bot, lalu jalankan `aldef telegram poll`
-   (chat ID tampil di layar) → isi `TELEGRAM_OWNER_CHAT_ID`.
-3. `aldef telegram test` → harus menerima pesan uji.
-4. Di server: isi `TELEGRAM_WEBHOOK_SECRET` (acak ≥ 32 karakter), lalu `aldef telegram set-webhook`
-   (mendaftarkan `https://market.aldef.tech/telegram/webhook`). Cek dengan `aldef telegram info`.
-
-Setelah setiap job terjadwal, bot mengirim **ringkasan run** dan setiap rekomendasi **PENDING baru**
-(BUY/SELL/WATCH) dengan tombol **✅ Approve / ❌ Reject**. Perintah: `/status`, `/pending`,
-`/watchlist`, `/report [IDX|NASDAQ|NYSE]`, `/help`. Bot **hanya** melayani chat ID pemilik; tombol
-memakai aturan yang sama dengan CLI (hanya PENDING; BLOCKED tidak bisa di-approve). Tidak ada order
-yang dikirim ke broker.
-
-### Dashboard web
-
-Halaman: ringkasan (regime per pasar, jumlah PENDING, jadwal & job), daftar & detail rekomendasi
-(aturan lulus/gagal, alasan BLOCK, sumber) dengan Approve/Reject, keputusan, run & job, laporan.
-
-Wajib diisi di `.env` (tanpa ini dashboard menolak semua akses):
-
-```ini
-DASHBOARD_USER=owner
-DASHBOARD_PASSWORD=minimal-10-karakter
-DASHBOARD_SECRET_KEY=acak-minimal-32-karakter
-```
-
-Buat nilai acak: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-Lokal: `aldef web` → http://127.0.0.1:8000. Cek kesehatan: `GET /healthz`.
-
-### Deploy ke cPanel (market.aldef.tech)
-
-1. Upload `aldef-deploy.zip` ke folder project lewat File Manager → Extract (timpa).
-2. **Setup Python App** → *Create Application*: Python **3.11+**, *Application root* = folder project,
-   *Application URL* = `market.aldef.tech`, *Startup file* = `passenger_wsgi.py`,
-   *Entry point* = `application`.
-3. Terminal (perintah `source …/activate` ada di halaman Setup Python App):
-   ```bash
-   cd ~/folder-project && source /home/<user>/virtualenv/<folder-project>/3.11/bin/activate
-   pip install -e .
-   aldef db upgrade && aldef db check
-   ```
-   **Tanpa Terminal:** di halaman Setup Python App, isi *Configuration files* dengan
-   `requirements.txt` → **Run Pip Install**; lalu isi *Execute python script* dengan
-   `cpanel_setup.py` → **Run Script** (menjalankan `db upgrade` + `db check`).
-4. **Wajib bila folder aplikasi = document root domain:** salin isi `deploy/htaccess-aldef.conf` ke
-   bagian **atas** `.htaccess` (di atas blok `CLOUDLINUX PASSENGER`, jangan ubah blok itu). Tanpa ini
-   server web bisa menyajikan laporan, log, dan `data/portfolio.json` langsung tanpa login.
-   Uji: `curl -s -o /dev/null -w "%{http_code}\n" https://market.aldef.tech/README.md` harus `403`.
-5. Klik **Restart** di Setup Python App → buka `https://market.aldef.tech/healthz`, lalu login.
-   - Bila `CREATE APPLICATION` diulang, cPanel menimpa `passenger_wsgi.py` dengan template bawaan
-     (error `RecursionError`) — extract ulang file itu dari zip deploy.
-   - Bila log berisi `PYTHONHOME = .../3.7` setelah ganti versi Python, LiteSpeed masih memakai path
-     lama: buat symlink `ln -s ~/virtualenv/<app>/3.11 ~/virtualenv/<app>/3.7` atau minta support restart LiteSpeed.
-6. **Cron Jobs** → tiap 5 menit (`*/5 * * * *`):
-   ```bash
-   cd /home/<user>/folder-project && /home/<user>/virtualenv/<folder-project>/3.11/bin/aldef scheduler tick >> logs/cron.log 2>&1
-   ```
-7. Telegram: `aldef telegram set-webhook`.
-
-Setiap pembaruan: upload & extract zip baru → `pip install -e .` → `aldef db upgrade` → Restart.
-
-### Deploy dengan Docker (VPS)
-
-```bash
-docker compose run --rm migrate          # migrasi database
-docker compose up -d web scheduler       # dashboard (127.0.0.1:8000) + scheduler loop
-docker compose --profile localdb up -d   # opsional: MySQL di container
-```
-
-Pasang reverse proxy HTTPS (nginx/Caddy) ke `127.0.0.1:8000`. Rahasia hanya di `.env`.
-> Catatan: `Dockerfile` dan `docker-compose.yml` belum diuji di lingkungan pengembangan (Docker tidak
-> terpasang); uji di server sebelum dipakai produksi.
-
-### Halaman detail saham
-
-Ketik ticker di kotak **Cari** pada navigasi dashboard (`ANTM`, `BBRI.JK`, `AAPL`, ...) atau buka
-`https://market.aldef.tech/saham/<TICKER>`. Saham IDX boleh tanpa `.JK`; saham AS dicari di daftar
-resmi Nasdaq Trader (di-cache 24 jam di `data/cache/`). Isi halaman:
-
-- harga terakhir, perubahan, OHLC, volume, nilai transaksi, rentang 52 minggu, status & waktu data;
-- **chart interaktif** (TradingView Lightweight Charts v5.3.0, di-host sendiri — tidak ada CDN, CSP tetap
-  ketat): candlestick + EMA20/50/200 + volume, panel RSI(14) dan MACD, legenda crosshair, rentang
-  1B–5T, toggle indikator, penanda rekomendasi/paper/backtest, garis entry/stop/target; ikut tema terang/gelap;
-- teknikal (RSI, MACD, ATR, jarak ke EMA, support/resistance), return 1B/3B/1T, regime pasar;
-- evaluasi kedua setup (aturan lulus/gagal + nilai, level ter-tick, R:R), backtest khusus saham itu,
-  riwayat rekomendasi, paper trading, dan berita/filing tersimpan;
-- tombol **Analisa sekarang**: menjalankan pipeline lengkap (termasuk risk) → rekomendasi PENDING/BLOCKED.
-
-Lisensi library chart: `aldef/web/static/vendor/lightweight-charts-5.3.0/LICENSE` (Apache-2.0) & `NOTICE.txt`.
-
-## Fase 3 — Evaluasi
-
-Konfigurasi di `config/evaluation.yaml`: biaya beli/jual & slippage per pasar (**cek ulang ke broker
-Anda**), aturan backtest, dan aturan paper trading.
-
-### Backtest
-
-```bash
-aldef backtest --market IDX                       # semua setup, watchlist, 5 tahun
-aldef backtest --market NASDAQ --setup breakout_volume --years 3
-aldef backtest --market NYSE --ticker KO --ticker JPM
-```
-
-Backtest memakai **logika aturan yang sama persis** dengan sinyal live (indikator dihitung sekali,
-aturan dievaluasi per bar; dibuktikan oleh test konsistensi — tidak ada lookahead). Asumsi:
-sinyal di close bar t → entry di **open bar t+1** (+ slippage); satu posisi per ticker; stop/target dari
-sinyal dibulatkan ke tick; sinyal dilewati bila R:R < minimum atau open sudah melewati stop/target;
-exit di stop/target/gap/timeout (20 sesi); bila stop & target tersentuh di bar yang sama → stop
-(konservatif); biaya dikurangkan dari R. Hasil tersimpan di tabel `backtest_runs`.
-
-### Paper trading
-
-Setiap rekomendasi **BUY yang APPROVED** otomatis dicatat sebagai posisi simulasi di harga entry
-(job postclose, atau manual `aldef paper sync`). Posisi ditutup oleh aturan exit yang sama dengan
-backtest, atau oleh rekomendasi **SELL yang APPROVED** untuk saham tersebut. Hanya sesi yang dibuka
-**setelah** keputusan Anda yang dihitung. `aldef paper list` menampilkan posisi.
-
-### Laporan kinerja
-
-`aldef performance` (otomatis tiap job postclose) menulis `reports/YYYY-MM-DD_ALL_performance.md/.html`:
-win rate, rata-rata R, expectancy, profit factor, max drawdown (R & %), total return dengan risiko tetap
-per trade, posisi terbuka, trade selesai, backtest terakhir per setup, dan perbandingan buy & hold
-indeks acuan (^JKSE untuk IDX, ^IXIC untuk NASDAQ, ^GSPC untuk NYSE). Di dashboard: menu **Hasil**.
-
-> Kinerja masa lalu (backtest maupun paper trading) tidak menjamin hasil masa depan.
+Punya kebutuhan platform riset pasar, dashboard trading, otomasi data keuangan, atau sistem digital lainnya? Kunjungi [aldeftech.com/contact](https://aldeftech.com/contact) untuk mendiskusikan kebutuhan Anda bersama Aldef Tech.
 
 ---
 
-**Disclaimer:** Alat bantu riset, bukan saran keuangan. Tidak ada jaminan akurasi data maupun
-hasil. Investasi saham mengandung risiko kehilangan modal. Gunakan dengan pertimbangan sendiri.
+<p align="center">
+  © Aldef Tech. Seluruh hak cipta dilindungi.
+</p>
