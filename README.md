@@ -188,8 +188,8 @@ jadi hari libur dan pergantian DST AS otomatis tertangani. Contoh (WIB):
 | NYSE/NASDAQ (musim dingin AS) | 20:30 | 04:30 (hari berikutnya) |
 | NYSE/NASDAQ (musim panas AS) | 19:30 | 03:30 (hari berikutnya) |
 
-Scheduler otomatis berbasis kalender dijadwalkan di Fase 2. Sementara itu, jalankan perintah di
-atas lewat Task Scheduler/cron, atau cek waktunya dengan `aldef calendar`.
+Jadwal ini dijalankan otomatis oleh scheduler (lihat **Fase 2** di bawah). Cek waktunya dengan
+`aldef calendar --market NYSE` atau `aldef scheduler status`.
 
 ### Laporan & log
 
@@ -226,11 +226,89 @@ lembar/lot, fraksi harga & ARA/ARB, konversi kurs, aturan risk termasuk 20+ kasu
 kalender bursa (libur, DST, sesi IDX dalam WIB), regime pasar, news, portofolio, IPO, migrasi
 database, dan pipeline end-to-end dengan provider palsu.
 
+## Fase 2 — Otomasi, notifikasi & dashboard
+
+### Scheduler
+
+`aldef scheduler tick` menghitung job yang jatuh tempo dari kalender bursa, lalu menjalankannya:
+premarket (open − 60 menit), postclose (close + 30 menit), dan intraday bila diaktifkan. Setiap job
+hanya berjalan **sekali per sesi** — tick yang tumpang-tindih tidak menjalankan job dua kali (kunci di
+tabel `scheduled_jobs`). Karena jadwal dihitung dari kalender bursa, **zona waktu server dan cron
+tidak berpengaruh**; libur, half day, dan DST AS otomatis tertangani.
+
+```bash
+aldef scheduler tick --dry-run     # lihat job yang jatuh tempo sekarang
+aldef scheduler tick               # jalankan (dipasang di cron tiap 5 menit)
+aldef scheduler status             # jadwal berikutnya (WIB) + riwayat job
+aldef scheduler loop               # tick terus-menerus (Docker/VPS)
+```
+
+### Bot Telegram
+
+1. Buat bot lewat **@BotFather** → salin token ke `TELEGRAM_BOT_TOKEN` di `.env`.
+2. Cari chat ID Anda: kirim pesan apa saja ke bot, lalu jalankan `aldef telegram poll`
+   (chat ID tampil di layar) → isi `TELEGRAM_OWNER_CHAT_ID`.
+3. `aldef telegram test` → harus menerima pesan uji.
+4. Di server: isi `TELEGRAM_WEBHOOK_SECRET` (acak ≥ 32 karakter), lalu `aldef telegram set-webhook`
+   (mendaftarkan `https://market.aldef.tech/telegram/webhook`). Cek dengan `aldef telegram info`.
+
+Setelah setiap job terjadwal, bot mengirim **ringkasan run** dan setiap rekomendasi **PENDING baru**
+(BUY/SELL/WATCH) dengan tombol **✅ Approve / ❌ Reject**. Perintah: `/status`, `/pending`,
+`/watchlist`, `/report [IDX|NASDAQ|NYSE]`, `/help`. Bot **hanya** melayani chat ID pemilik; tombol
+memakai aturan yang sama dengan CLI (hanya PENDING; BLOCKED tidak bisa di-approve). Tidak ada order
+yang dikirim ke broker.
+
+### Dashboard web
+
+Halaman: ringkasan (regime per pasar, jumlah PENDING, jadwal & job), daftar & detail rekomendasi
+(aturan lulus/gagal, alasan BLOCK, sumber) dengan Approve/Reject, keputusan, run & job, laporan.
+
+Wajib diisi di `.env` (tanpa ini dashboard menolak semua akses):
+
+```ini
+DASHBOARD_USER=owner
+DASHBOARD_PASSWORD=minimal-10-karakter
+DASHBOARD_SECRET_KEY=acak-minimal-32-karakter
+```
+
+Buat nilai acak: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+Lokal: `aldef web` → http://127.0.0.1:8000. Cek kesehatan: `GET /healthz`.
+
+### Deploy ke cPanel (market.aldef.tech)
+
+1. Upload `aldef-deploy.zip` ke folder project lewat File Manager → Extract (timpa).
+2. **Setup Python App** → *Create Application*: Python **3.11+**, *Application root* = folder project,
+   *Application URL* = `market.aldef.tech`, *Startup file* = `passenger_wsgi.py`,
+   *Entry point* = `application`.
+3. Terminal (perintah `source …/activate` ada di halaman Setup Python App):
+   ```bash
+   cd ~/folder-project && source /home/<user>/virtualenv/<folder-project>/3.11/bin/activate
+   pip install -e .
+   aldef db upgrade && aldef db check
+   ```
+4. Klik **Restart** di Setup Python App → buka `https://market.aldef.tech/healthz`, lalu login.
+5. **Cron Jobs** → tiap 5 menit (`*/5 * * * *`):
+   ```bash
+   cd /home/<user>/folder-project && /home/<user>/virtualenv/<folder-project>/3.11/bin/aldef scheduler tick >> logs/cron.log 2>&1
+   ```
+6. Telegram: `aldef telegram set-webhook`.
+
+Setiap pembaruan: upload & extract zip baru → `pip install -e .` → `aldef db upgrade` → Restart.
+
+### Deploy dengan Docker (VPS)
+
+```bash
+docker compose run --rm migrate          # migrasi database
+docker compose up -d web scheduler       # dashboard (127.0.0.1:8000) + scheduler loop
+docker compose --profile localdb up -d   # opsional: MySQL di container
+```
+
+Pasang reverse proxy HTTPS (nginx/Caddy) ke `127.0.0.1:8000`. Rahasia hanya di `.env`.
+> Catatan: `Dockerfile` dan `docker-compose.yml` belum diuji di lingkungan pengembangan (Docker tidak
+> terpasang); uji di server sebelum dipakai produksi.
+
 ## Roadmap
 
-- **Fase 2 — Otomasi & notifikasi:** scheduler per pasar berbasis kalender; bot Telegram (ringkasan,
-  tombol Approve/Reject, `/status`, `/watchlist`, `/report`); dashboard web di
-  `https://market.aldef.tech`; Docker + docker-compose dengan rahasia di `.env`.
 - **Fase 3 — Evaluasi:** backtest per setup (biaya & slippage), paper trading untuk rekomendasi
   APPROVED, laporan kinerja (win rate, rata-rata R, max drawdown, expectancy, vs ^GSPC/^IXIC/^JKSE).
 

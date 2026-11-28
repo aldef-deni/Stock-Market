@@ -1,0 +1,54 @@
+# Deploy dengan Docker (VPS). Untuk hosting cPanel, lihat README bagian "Deploy ke cPanel".
+#
+#   docker compose run --rm migrate          # buat/perbarui tabel database
+#   docker compose up -d web scheduler       # dashboard + scheduler
+#   docker compose --profile localdb up -d   # (opsional) ikut jalankan MySQL lokal
+#
+# Semua rahasia di .env (TIDAK di-commit). Dashboard hanya mendengar di 127.0.0.1:8000;
+# pasang reverse proxy HTTPS (nginx/Caddy) di depannya untuk https://market.aldef.tech
+
+x-app: &app
+  build: .
+  image: aldef-market:latest
+  env_file: .env
+  environment:
+    ALDEF_HOME: /app
+  volumes:
+    - ./config:/app/config:ro
+    - ./data:/app/data
+    - ./logs:/app/logs
+    - ./reports:/app/reports
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    command: ["aldef", "web", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  scheduler:
+    <<: *app
+    command: ["aldef", "scheduler", "loop"]
+
+  migrate:
+    <<: *app
+    command: ["aldef", "db", "upgrade"]
+    restart: "no"
+    profiles: ["tools"]
+
+  mysql:
+    image: mysql:8.4
+    profiles: ["localdb"]
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-aldef}
+      MYSQL_USER: ${MYSQL_USER:-aldef}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?isi MYSQL_PASSWORD di .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?isi MYSQL_ROOT_PASSWORD di .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
