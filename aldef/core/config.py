@@ -448,6 +448,35 @@ class ScoringConfig(Strict):
     thresholds: ScoreThresholds = ScoreThresholds()
 
 
+# --- evaluation.yaml ---------------------------------------------------------
+class MarketCosts(Strict):
+    buy_fee_pct: float = Field(0, ge=0, le=5)
+    sell_fee_pct: float = Field(0, ge=0, le=5)
+    min_fee: float = Field(0, ge=0)
+    slippage_pct: float = Field(0, ge=0, le=5)
+
+
+class BacktestDef(Strict):
+    years: float = Field(5, gt=0, le=30)
+    entry: Literal["next_open", "signal_close"] = "next_open"
+    max_holding_sessions: int = Field(20, ge=1)
+    same_bar_rule: Literal["stop_first", "target_first"] = "stop_first"
+    risk_per_trade_pct: float = Field(1.0, gt=0, le=10)
+    apply_min_reward_risk: bool = True
+
+
+class PaperDef(Strict):
+    max_holding_sessions: int = Field(20, ge=1)
+    apply_slippage: bool = False
+    apply_fees: bool = True
+
+
+class EvaluationConfig(Strict):
+    costs: dict[MarketCode, MarketCosts]
+    backtest: BacktestDef = BacktestDef()
+    paper: PaperDef = PaperDef()
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -459,6 +488,7 @@ class AppConfig(Strict):
     news: NewsConfig
     portfolio: PortfolioConfig
     scoring: ScoringConfig
+    evaluation: EvaluationConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -498,7 +528,7 @@ def _read_yaml(path: Path) -> dict:
 
 
 CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml", "news.yaml",
-                "portfolio.yaml", "scoring.yaml")
+                "portfolio.yaml", "scoring.yaml", "evaluation.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -520,6 +550,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         news=NewsConfig.model_validate(raw["news.yaml"]),
         portfolio=PortfolioConfig.model_validate(raw["portfolio.yaml"]),
         scoring=ScoringConfig.model_validate(raw["scoring.yaml"]),
+        evaluation=EvaluationConfig.model_validate(raw["evaluation.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
     validate_cross(cfg)

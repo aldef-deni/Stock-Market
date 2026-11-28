@@ -50,19 +50,23 @@ class TradeSignal:
         return [r for r in self.rules if not r.passed]
 
 
-def _last(s: pd.Series, offset: int = 1) -> float | None:
-    if s is None or len(s) < offset:
-        return None
-    v = s.iloc[-offset]
-    return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
+@dataclass
+class RowContext:
+    """Konteks evaluasi satu bar: jumlah bar s/d bar itu, status data, sumber & waktu."""
+    n_bars: int
+    fresh: bool = True
+    freshness_value: str = "ok"
+    note: str = ""
+    source: str | None = None
+    as_of: datetime | None = None
 
 
-def _common(bars: Bars, min_bars: int) -> list[RuleResult]:
-    src, as_of = bars.provider, bars.as_of
+def _common(ctx: RowContext, min_bars: int) -> list[RuleResult]:
+    src, as_of = ctx.source, ctx.as_of
     return [
-        flag("data_fresh", bars.freshness == Freshness.OK, value=bars.freshness.value,
-             message=bars.note or "data harian up-to-date", source=src, as_of=as_of),
-        check("enough_history", len(bars.df), ">=", min_bars, message="jumlah bar harian",
+        flag("data_fresh", ctx.fresh, value=ctx.freshness_value,
+             message=ctx.note or "data harian up-to-date", source=src, as_of=as_of),
+        check("enough_history", ctx.n_bars, ">=", min_bars, message="jumlah bar harian",
               source=src, as_of=as_of),
     ]
 
@@ -76,23 +80,29 @@ def _levels(entry: float | None, atr_v: float | None, stop_mult: float, r_mult: 
     return stop, entry + r_mult * (entry - stop)
 
 
-def _breakout(bars: Bars, p: BreakoutVolumeParams, currency: str):
-    df = bars.df
-    src, as_of = bars.provider, bars.as_of
-    need = max(p.breakout_lookback, p.volume_lookback, p.trend_ema, p.rsi_period, p.atr_period,
+# --- breakout_volume ---------------------------------------------------------------------
+def _breakout_need(p: BreakoutVolumeParams) -> int:
+    return max(p.breakout_lookback, p.volume_lookback, p.trend_ema, p.rsi_period, p.atr_period,
                p.liquidity_lookback) + 1
+
+
+def _breakout_series(df: pd.DataFrame, p: BreakoutVolumeParams) -> dict[str, pd.Series]:
     close = df["close"]
-    vals = {
-        "close": _last(close),
-        "prior_high": _last(ind.prior_high(df["high"], p.breakout_lookback)),
-        "volume_ratio": _last(ind.relative_volume(df["volume"], p.volume_lookback)),
-        f"ema{p.trend_ema}": _last(ind.ema(close, p.trend_ema)),
-        "rsi": _last(ind.rsi(close, p.rsi_period)),
-        "atr": _last(ind.atr(df, p.atr_period)),
-        "avg_value_traded": _last(ind.avg_value_traded(df, p.liquidity_lookback)),
+    return {
+        "close": close,
+        "prior_high": ind.prior_high(df["high"], p.breakout_lookback),
+        "volume_ratio": ind.relative_volume(df["volume"], p.volume_lookback),
+        f"ema{p.trend_ema}": ind.ema(close, p.trend_ema),
+        "rsi": ind.rsi(close, p.rsi_period),
+        "atr": ind.atr(df, p.atr_period),
+        "avg_value_traded": ind.avg_value_traded(df, p.liquidity_lookback),
     }
+
+
+def _breakout_rules(vals: dict, ctx: RowContext, p: BreakoutVolumeParams, currency: str):
+    src, as_of = ctx.source, ctx.as_of
     c = vals["close"]
-    rules = _common(bars, need) + [
+    rules = _common(ctx, _breakout_need(p)) + [
         check("close_above_prior_high", c, ">", vals["prior_high"],
               message=f"close > high tertinggi {p.breakout_lookback} bar sebelumnya", source=src, as_of=as_of),
         check("volume_ratio_min", vals["volume_ratio"], ">=", p.min_volume_ratio,
@@ -109,23 +119,30 @@ def _breakout(bars: Bars, p: BreakoutVolumeParams, currency: str):
     return rules, vals, stop, target
 
 
-def _pullback(bars: Bars, p: PullbackEmaParams, currency: str):
-    df = bars.df
-    src, as_of = bars.provider, bars.as_of
-    need = max(p.long_ema, p.macd_slow + p.macd_signal, p.atr_period, p.liquidity_lookback) + 1
+# --- pullback_ema --------------------------------------------------------------------------
+def _pullback_need(p: PullbackEmaParams) -> int:
+    return max(p.long_ema, p.macd_slow + p.macd_signal, p.atr_period, p.liquidity_lookback) + 1
+
+
+def _pullback_series(df: pd.DataFrame, p: PullbackEmaParams) -> dict[str, pd.Series]:
     close = df["close"]
     m = ind.macd(close, p.macd_fast, p.macd_slow, p.macd_signal)
-    vals = {
-        "close": _last(close),
-        f"ema{p.fast_ema}": _last(ind.ema(close, p.fast_ema)),
-        f"ema{p.trend_ema}": _last(ind.ema(close, p.trend_ema)),
-        f"ema{p.long_ema}": _last(ind.ema(close, p.long_ema)),
-        "rsi": _last(ind.rsi(close, p.rsi_period)),
-        "macd_hist": _last(m.hist),
-        "macd_hist_prev": _last(m.hist, 2),
-        "atr": _last(ind.atr(df, p.atr_period)),
-        "avg_value_traded": _last(ind.avg_value_traded(df, p.liquidity_lookback)),
+    return {
+        "close": close,
+        f"ema{p.fast_ema}": ind.ema(close, p.fast_ema),
+        f"ema{p.trend_ema}": ind.ema(close, p.trend_ema),
+        f"ema{p.long_ema}": ind.ema(close, p.long_ema),
+        "rsi": ind.rsi(close, p.rsi_period),
+        "macd_hist": m.hist,
+        "macd_hist_prev": m.hist.shift(1),
+        "atr": ind.atr(df, p.atr_period),
+        "avg_value_traded": ind.avg_value_traded(df, p.liquidity_lookback),
     }
+
+
+def _pullback_rules(vals: dict, ctx: RowContext, p: PullbackEmaParams, currency: str):
+    src, as_of = ctx.source, ctx.as_of
+    vals = dict(vals)
     c, fast, trend, long_ = vals["close"], vals[f"ema{p.fast_ema}"], vals[f"ema{p.trend_ema}"], vals[f"ema{p.long_ema}"]
     dist_atr = None
     if c is not None and fast is not None and vals["atr"]:
@@ -134,7 +151,7 @@ def _pullback(bars: Bars, p: PullbackEmaParams, currency: str):
     hist_delta = None
     if vals["macd_hist"] is not None and vals["macd_hist_prev"] is not None:
         hist_delta = vals["macd_hist"] - vals["macd_hist_prev"]
-    rules = _common(bars, need) + [
+    rules = _common(ctx, _pullback_need(p)) + [
         check("trend_up", trend, ">", long_,
               message=f"EMA{p.trend_ema} > EMA{p.long_ema}", source=src, as_of=as_of),
         check("close_above_trend_ema", c, ">", trend,
@@ -154,15 +171,39 @@ def _pullback(bars: Bars, p: PullbackEmaParams, currency: str):
     return rules, vals, stop, target
 
 
-_EVALUATORS = {"breakout_volume": _breakout, "pullback_ema": _pullback}
+_NEED = {"breakout_volume": _breakout_need, "pullback_ema": _pullback_need}
+
+
+def min_bars(setup: SetupDef) -> int:
+    """Jumlah bar minimum agar aturan `enough_history` lulus."""
+    return _NEED[setup.type](setup.params)
+
+
+_SERIES = {"breakout_volume": _breakout_series, "pullback_ema": _pullback_series}
+_RULES = {"breakout_volume": _breakout_rules, "pullback_ema": _pullback_rules}
 
 # Aturan "gerbang" (kebersihan data & tradability). Wajib lulus; tidak ikut menaikkan skor,
 # supaya skor mencerminkan kedekatan dengan setup, bukan sekadar data yang lengkap.
 GATE_RULES = frozenset({"data_fresh", "enough_history", "liquidity_min", "atr_available"})
 
 
-def evaluate_setup(name: str, setup: SetupDef, bars: Bars, currency: str) -> TradeSignal:
-    rules, vals, stop, target = _EVALUATORS[setup.type](bars, setup.params, currency)
+def indicator_frame(setup: SetupDef, df: pd.DataFrame) -> pd.DataFrame:
+    """Semua indikator setup untuk SELURUH histori (kausal: nilai di bar t hanya memakai data <= t).
+    Dipakai sinyal live (bar terakhir) dan backtest (setiap bar) — satu sumber logika."""
+    return pd.DataFrame(_SERIES[setup.type](df, setup.params), index=df.index)
+
+
+def row_values(frame: pd.DataFrame, i: int) -> dict[str, float | None]:
+    if frame.empty:
+        return {c: None for c in frame.columns}
+    row = frame.iloc[i]
+    return {k: (None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v))
+            for k, v in row.items()}
+
+
+def evaluate_row(name: str, setup: SetupDef, vals: dict, ctx: RowContext, currency: str):
+    """Evaluasi aturan setup pada satu bar → (rules, vals, triggered, score, entry, stop, target)."""
+    rules, vals, stop, target = _RULES[setup.type](vals, ctx, setup.params, currency)
     gates = [r for r in rules if r.rule in GATE_RULES]
     signal_rules = [r for r in rules if r.rule not in GATE_RULES]
     if not all(r.passed for r in gates) or not signal_rules:
@@ -170,7 +211,16 @@ def evaluate_setup(name: str, setup: SetupDef, bars: Bars, currency: str) -> Tra
     else:
         score = round(100.0 * sum(r.passed for r in signal_rules) / len(signal_rules), 2)
     triggered = all(r.passed for r in rules)
-    entry = vals.get("close")
+    return rules, vals, triggered, score, vals.get("close"), stop, target
+
+
+def evaluate_setup(name: str, setup: SetupDef, bars: Bars, currency: str) -> TradeSignal:
+    frame = indicator_frame(setup, bars.df)
+    vals = row_values(frame, -1)
+    ctx = RowContext(n_bars=len(bars.df), fresh=bars.freshness == Freshness.OK,
+                     freshness_value=bars.freshness.value, note=bars.note, source=bars.provider,
+                     as_of=bars.as_of)
+    rules, vals, triggered, score, entry, stop, target = evaluate_row(name, setup, vals, ctx, currency)
     return TradeSignal(
         ticker=bars.ticker, market=bars.market, currency=currency, setup=name, setup_type=setup.type,
         triggered=triggered, score=score, rules=rules,
