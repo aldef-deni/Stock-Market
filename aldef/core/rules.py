@@ -41,7 +41,7 @@ def check(
     source: str | None = None,
     as_of: datetime | None = None,
 ) -> RuleResult:
-    """Bandingkan `value <op> threshold`. op: > >= < <= == != between in is."""
+    """Bandingkan `value <op> threshold`. op: > >= < <= == != between in not_in is."""
     value = _clean(value)
     threshold = _clean(threshold)
     threshold_missing = threshold is None and op in _OPS
@@ -60,6 +60,8 @@ def check(
         passed = lo <= value <= hi
     elif op == "in":
         passed = value in threshold
+    elif op == "not_in":
+        passed = value not in threshold
     elif op == "is":
         passed = value is threshold or value == threshold
     else:

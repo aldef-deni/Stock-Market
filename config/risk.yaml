@@ -1,0 +1,69 @@
+# Aturan risk. LOGIKA aturan di-hard-code di aldef/modules/risk.py; nilai ambangnya di sini.
+# Jika satu saja aturan gagal → risk_verdict BLOCK → status rekomendasi BLOCKED.
+#
+# !!! PENTING: nilai regulasi (fraksi harga, ARA/ARB, satuan lot, harga minimum) WAJIB
+# !!! dicek ulang secara berkala ke ketentuan resmi terbaru (BEI/OJK untuk IDX, SEC/FINRA untuk AS).
+# !!! Nilai di bawah adalah titik awal, bukan sumber kebenaran.
+
+capital:
+  # per_currency : modal USD untuk NASDAQ/NYSE dan modal IDR untuk IDX, dihitung terpisah.
+  # total_idr    : satu modal dalam IDR, dibagi per wilayah dengan allocation_pct; porsi AS
+  #                dikonversi ke USD dengan kurs harian (kurs wajib fresh).
+  mode: per_currency
+  per_currency:
+    USD: 10000
+    IDR: 100000000
+  total_idr: 250000000
+  allocation_pct:
+    US: 50
+    ID: 50
+
+rules:
+  max_open_positions: 5              # total semua pasar
+  max_exposure_per_sector_pct: 25    # % dari modal (pool mata uang yg sama pada mode per_currency)
+  max_exposure_per_market_pct: 60    # % dari modal pool
+  min_reward_risk: 2.0
+  block_on_regime: [RISK_OFF, UNKNOWN]   # kosongkan [] untuk tidak memblokir berdasarkan regime
+  earnings_block_days: 5             # blokir jika earnings dalam N hari kalender ke depan
+  earnings_unknown_blocks: false     # true = jadwal earnings tidak diketahui ikut diblokir
+  block_on_suspension: true
+  block_on_stale_data: true
+  max_position_pct: 20               # nilai satu posisi maksimal % modal pool
+
+markets:
+  NASDAQ:
+    max_loss_per_trade_pct: 1.0      # % modal pool
+    unit: share
+    lot_size: 1
+    min_price: 1.0                   # hindari penny stock
+    # SEC Reg NMS Rule 612: kuotasi >= $1.00 kelipatan $0.01; < $1.00 kelipatan $0.0001. CEK ULANG.
+    tick_size:
+      - {min_price: 0, tick: 0.0001}
+      - {min_price: 1.0, tick: 0.01}
+  NYSE:
+    max_loss_per_trade_pct: 1.0
+    unit: share
+    lot_size: 1
+    min_price: 1.0
+    tick_size:
+      - {min_price: 0, tick: 0.0001}
+      - {min_price: 1.0, tick: 0.01}
+  IDX:
+    max_loss_per_trade_pct: 1.0
+    unit: lot
+    lot_size: 100                    # 1 lot = 100 lembar. CEK ULANG.
+    min_price: 50                    # harga minimum pasar reguler papan utama/pengembangan. CEK ULANG.
+    # Fraksi harga BEI. CEK ULANG ke peraturan BEI terbaru.
+    tick_size:
+      - {min_price: 0, tick: 1}      # < Rp200
+      - {min_price: 200, tick: 2}    # Rp200 - <Rp500
+      - {min_price: 500, tick: 5}    # Rp500 - <Rp2.000
+      - {min_price: 2000, tick: 10}  # Rp2.000 - <Rp5.000
+      - {min_price: 5000, tick: 25}  # >= Rp5.000
+    # Batas auto rejection (ARA/ARB) dari harga acuan, per rentang harga. Ketentuan ini sering
+    # diubah BEI (mis. ARB asimetris/simetris). CEK ULANG sebelum dipakai.
+    auto_rejection:
+      - {min_price: 50, ara_pct: 35, arb_pct: 15}    # Rp50 - Rp200
+      - {min_price: 200, ara_pct: 25, arb_pct: 15}   # >Rp200 - Rp5.000
+      - {min_price: 5000, ara_pct: 20, arb_pct: 15}  # > Rp5.000
+    enforce_stop_within_arb: false   # true = blokir jika jarak stop loss > batas ARB 1 hari

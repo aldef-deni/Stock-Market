@@ -240,6 +240,84 @@ class MarketConfig(Strict):
     thresholds: RegimeThresholds = RegimeThresholds()
 
 
+# --- risk.yaml ---------------------------------------------------------------
+class PerCurrencyCapital(Strict):
+    USD: float = Field(ge=0)
+    IDR: float = Field(ge=0)
+
+
+class CapitalDef(Strict):
+    mode: Literal["per_currency", "total_idr"] = "per_currency"
+    per_currency: PerCurrencyCapital
+    total_idr: float = Field(0, ge=0)
+    allocation_pct: dict[Literal["US", "ID"], float] = {"US": 50, "ID": 50}
+
+    @field_validator("allocation_pct")
+    @classmethod
+    def _sum_100(cls, v):
+        if abs(sum(v.values()) - 100) > 1e-6:
+            raise ValueError("allocation_pct harus berjumlah 100")
+        return v
+
+
+class RiskRules(Strict):
+    max_open_positions: int = Field(5, ge=1)
+    max_exposure_per_sector_pct: float = Field(25, gt=0, le=100)
+    max_exposure_per_market_pct: float = Field(60, gt=0, le=100)
+    min_reward_risk: float = Field(2.0, gt=0)
+    block_on_regime: list[Literal["RISK_ON", "NEUTRAL", "RISK_OFF", "UNKNOWN"]] = ["RISK_OFF", "UNKNOWN"]
+    earnings_block_days: int = Field(5, ge=0)
+    earnings_unknown_blocks: bool = False
+    block_on_suspension: bool = True
+    block_on_stale_data: bool = True
+    max_position_pct: float = Field(20, gt=0, le=100)
+
+
+class PriceBand(Strict):
+    min_price: float = Field(ge=0)
+    tick: float = Field(gt=0)
+
+
+class AutoRejectionBand(Strict):
+    min_price: float = Field(ge=0)
+    ara_pct: float = Field(gt=0)
+    arb_pct: float = Field(gt=0)
+
+
+class MarketRisk(Strict):
+    max_loss_per_trade_pct: float = Field(gt=0, le=100)
+    unit: Literal["share", "lot"]
+    lot_size: int = Field(ge=1)
+    min_price: float = Field(0, ge=0)
+    tick_size: list[PriceBand] = Field(min_length=1)
+    auto_rejection: list[AutoRejectionBand] = []
+    enforce_stop_within_arb: bool = False
+
+    @field_validator("tick_size", "auto_rejection")
+    @classmethod
+    def _sorted(cls, v):
+        prices = [b.min_price for b in v]
+        if prices != sorted(prices) or len(set(prices)) != len(prices):
+            raise ValueError("band harga harus urut naik berdasarkan min_price tanpa duplikat")
+        if v and v[0].min_price > 0 and isinstance(v[0], PriceBand):
+            raise ValueError("band tick pertama harus mulai dari min_price 0")
+        return v
+
+
+class RiskConfig(Strict):
+    capital: CapitalDef
+    rules: RiskRules = RiskRules()
+    markets: dict[MarketCode, MarketRisk]
+
+    @field_validator("markets")
+    @classmethod
+    def _all(cls, v):
+        missing = set(MARKETS) - set(v)
+        if missing:
+            raise ValueError(f"risk.markets wajib mendefinisikan: {sorted(missing)}")
+        return v
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -247,6 +325,7 @@ class AppConfig(Strict):
     watchlist: Watchlist
     setups: Setups
     market: MarketConfig
+    risk: RiskConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -285,7 +364,7 @@ def _read_yaml(path: Path) -> dict:
     return data
 
 
-CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml")
+CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -303,6 +382,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         watchlist=Watchlist.model_validate(raw["watchlist.yaml"]),
         setups=Setups.model_validate(raw["setups.yaml"]),
         market=MarketConfig.model_validate(raw["market.yaml"]),
+        risk=RiskConfig.model_validate(raw["risk.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
 
