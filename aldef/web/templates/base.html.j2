@@ -43,7 +43,11 @@
   .disc { font-size:.85rem; color:var(--muted); border-top:1px solid var(--line); margin-top:2rem; padding-top:.8rem }
   form.inline { display:inline }
   .search { display:flex; gap:.4rem } .search input { width:11rem }
-  .brand { color:var(--fg); text-decoration:none } nav a.on { color:var(--acc); font-weight:600 }
+  .brand { color:var(--fg); text-decoration:none; display:inline-flex; align-items:center; line-height:0 }
+  .logo { height:40px; width:auto; display:block }
+  .foot { text-align:center; border-top:1px solid var(--line); margin-top:2rem; padding:1rem 0 .6rem; color:var(--muted) }
+  .foot-brand { font-weight:600; color:var(--fg); letter-spacing:.02em }
+  .foot-tz { margin-top:.4rem; font-size:.85rem } .foot-tz select { font-size:.85rem; padding:.1rem .3rem } nav a.on { color:var(--acc); font-weight:600 }
   .grid > .card, .cols > .card, .cols > section { margin-bottom:0 } .grid, .cols { margin-bottom:1rem }
   .mnav { display:none; position:relative }
   .mlist { display:none }
@@ -67,7 +71,12 @@
   /* Tabel bertumpuk (kartu per baris) di layar sempit — label diisi otomatis oleh static/js/ui.js */
   @media (max-width:700px) {
     body { font-size:15px } main { padding:12px } h1 { font-size:1.25rem; margin-bottom:.7rem } h2 { font-size:1rem; margin:1.1rem 0 .5rem }
-    .bar { padding:.5rem 12px; flex-wrap:nowrap } .desk { display:none !important } .mnav { display:block }
+    .bar { padding:.6rem 12px .7rem; flex-wrap:wrap; justify-content:center; gap:.5rem }
+    .desk { display:none !important }
+    .brand { flex-basis:100%; justify-content:center } .logo { height:44px }
+    .mnav { display:block; flex-basis:100%; text-align:center } .mnav summary { display:inline-block }
+    .mpanel { left:50%; right:auto; transform:translateX(-50%); text-align:left }
+    .topsearch { flex-basis:100% } .topsearch input { flex:1; width:auto; min-width:0 }
     .card { padding:.75rem .8rem; border-radius:10px } .grid { grid-template-columns:1fr; gap:.7rem }
     .grid.kpis { grid-template-columns:1fr 1fr; gap:.6rem } .grid.kpis > .card { padding:.6rem .7rem } .stat { font-size:1.3rem }
     .mlist { display:block } .mhide { display:none !important } .card.wrap:has(> .mlist) { padding:0; background:transparent; border:0 }
@@ -87,37 +96,37 @@
 </head>
 <body>
 <header><div class="bar">
-  <a class="brand" href="/">Aldef Market</a>
+  <a class="brand" href="/" aria-label="Aldef Stock Market — Ringkasan">
+    <img src="/static/img/aldef-logo.png" alt="Aldef" width="125" height="40" class="logo"></a>
   {% if user %}
   {% set nav = [("/", "Ringkasan"), ("/recs", "Rekomendasi"), ("/decisions", "Keputusan"), ("/hasil", "Hasil"),
                 ("/runs", "Run & Job"), ("/laporan", "Laporan")] %}
   <nav class="desk">{% for href, label in nav %}<a href="{{ href }}"{% if request.url.path == href or (href != "/" and request.url.path.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-  <span class="spacer"></span>
-  <form class="search desk" method="get" action="/cari" role="search">
-    <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
-    <button type="submit">Cari</button></form>
-  <form class="inline desk" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit">Keluar ({{ user }})</button></form>
+  <span class="spacer desk"></span>
   <details class="mnav">
     <summary aria-label="Menu">☰ Menu</summary>
     <div class="mpanel">
-      <form class="search" method="get" action="/cari" role="search">
-        <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
-        <button type="submit" class="primary">Cari</button></form>
       {% for href, label in nav %}<a href="{{ href }}"{% if request.url.path == href or (href != "/" and request.url.path.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>{% endfor %}
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button type="submit" style="width:100%">Keluar ({{ user }})</button></form>
     </div>
   </details>
+  <form class="search topsearch" method="get" action="/cari" role="search">
+    <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
+    <button type="submit">Cari</button></form>
+  <form class="inline desk" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Keluar ({{ user }})</button></form>
   {% endif %}
 </div></header>
 <main>
 {% block content %}{% endblock %}
-<p class="disc"><strong>{{ disclaimer }}</strong> · aldef {{ version }} ·
-  <label>Waktu: <select id="tz-mode" aria-label="Zona waktu tampilan" style="font-size:.85rem;padding:.1rem .3rem">
+<footer class="foot">
+  <div class="foot-brand">Aldef Stock Market V.1.0</div>
+  <div class="foot-tz"><label>Waktu: <select id="tz-mode" aria-label="Zona waktu tampilan">
     <option value="local">Lokal browser</option><option value="wib">WIB (Jakarta)</option><option value="utc">UTC</option>
   </select></label> <span id="tz-label">WIB</span>
-  <noscript>(WIB — aktifkan JavaScript untuk zona waktu lokal)</noscript></p>
+  <noscript>(WIB — aktifkan JavaScript untuk zona waktu lokal)</noscript></div>
+</footer>
 </main>
 </body>
 </html>

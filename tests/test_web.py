@@ -54,7 +54,8 @@ def test_login_and_browse(world):
     svc, run, c, _ = world
     assert login(c).status_code == 303
     home = c.get("/")
-    assert home.status_code == 200 and "BRKO" in home.text and "bukan saran keuangan" in home.text
+    assert home.status_code == 200 and "BRKO" in home.text and "Aldef Stock Market V.1.0" in home.text
+    assert "/static/img/aldef-logo.png" in home.text and home.text.count("action=\"/cari\"") == 1
     assert "RISK_ON" in home.text
     rec_id = run.tickers[0].stored_id
     detail = c.get(f"/recs/{rec_id}")

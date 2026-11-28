@@ -44,7 +44,7 @@ include = ["aldef*"]
 
 [tool.setuptools.package-data]
 aldef = ["migrations/*.py", "migrations/*.mako", "migrations/versions/*.py", "reporting/templates/*.j2", "web/templates/*.j2",
-         "web/static/js/*.js", "web/static/vendor/*/*"]
+         "web/static/js/*.js", "web/static/img/*", "web/static/vendor/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
