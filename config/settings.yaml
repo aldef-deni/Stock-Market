@@ -1,0 +1,55 @@
+# Pengaturan umum aplikasi.
+# Semua waktu DISIMPAN dalam UTC; display_timezone hanya untuk tampilan.
+
+app:
+  display_timezone: Asia/Jakarta
+  data_dir: data
+  logs_dir: logs
+  reports_dir: reports
+  public_base_url: https://market.aldef.tech   # dipakai Fase 2 (dashboard & webhook Telegram)
+
+database:
+  url_env: DATABASE_URL          # nama env var berisi URL database (lihat .env.example)
+
+# Definisi pasar. Jam bursa TIDAK di-hard-code: diambil dari library exchange_calendars.
+markets:
+  NASDAQ:
+    calendar: XNYS               # NASDAQ & NYSE memakai kalender hari bursa yang sama
+    currency: USD
+    ticker_suffix: ""
+    benchmark: "^IXIC"
+  NYSE:
+    calendar: XNYS
+    currency: USD
+    ticker_suffix: ""
+    benchmark: "^GSPC"
+  IDX:
+    calendar: XIDX
+    currency: IDR
+    ticker_suffix: ".JK"
+    benchmark: "^JKSE"
+
+providers:
+  prices: yfinance
+  fx: yfinance
+  request_pause_seconds: 1.0     # jeda antar request (hormati rate limit)
+  batch_size: 25                 # ukuran batch saat full scan
+  cache_ttl_minutes: 60          # cache OHLCV di Parquet sebelum diambil ulang
+  history_days: 400              # panjang histori harian (cukup untuk MA200)
+
+# Batas kesegaran data. Data yang melewati batas ditandai "stale" (tidak diisi/ditebak).
+freshness:
+  daily_max_sessions_behind: 0   # bar harian terakhir wajib = sesi terakhir yang sudah close
+  intraday_max_minutes: 30
+  fx_max_days: 3
+  news_max_hours: 72
+
+# Jadwal job per pasar, relatif terhadap jam open/close dari kalender bursa.
+jobs:
+  premarket:
+    minutes_before_open: 60
+  intraday:
+    enabled: false
+    interval_minutes: 60
+  postclose:
+    minutes_after_close: 30

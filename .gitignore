@@ -1,0 +1,24 @@
+# Rahasia
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Data runtime (tidak di-commit)
+data/*.db
+data/ohlcv/
+data/cache/
+logs/*
+!logs/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# Editor
+.vscode/
+.idea/

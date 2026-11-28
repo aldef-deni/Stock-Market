@@ -1,0 +1,38 @@
+# Watchlist default per pasar. Ticker AS apa adanya, IDX pakai akhiran .JK
+# Full scan (seluruh daftar emiten) opsional lewat CLI: `aldef run --market NASDAQ --job premarket --full-scan`
+
+NASDAQ:
+  - AAPL
+  - MSFT
+  - NVDA
+  - AMZN
+  - GOOGL
+  - META
+  - TSLA
+  - AVGO
+  - COST
+  - NFLX
+
+NYSE:
+  - JPM
+  - V
+  - KO
+  - XOM
+  - JNJ
+  - WMT
+  - PG
+  - BAC
+  - DIS
+  - CAT
+
+IDX:
+  - BBRI.JK
+  - BBCA.JK
+  - BMRI.JK
+  - BBNI.JK
+  - TLKM.JK
+  - ASII.JK
+  - UNVR.JK
+  - ICBP.JK
+  - ADRO.JK
+  - ANTM.JK
