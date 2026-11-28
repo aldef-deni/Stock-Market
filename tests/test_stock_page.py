@@ -114,9 +114,30 @@ def test_analyze_button(client, svc):
     login(client)
     page = client.get("/saham/BRKO").text
     assert client.post("/saham/BRKO/analisa", data={"csrf": "palsu"}).status_code == 403
-    r = client.post("/saham/BRKO/analisa", data={"csrf": csrf_of(page)})
-    assert r.status_code == 200 and "Analisa selesai: BUY" in r.text
-    assert repo.list_recommendations(svc.engine, ticker="BRKO")
+    r = client.post("/saham/BRKO/analisa", data={"csrf": csrf_of(page)}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/saham/BRKO#hasil-analisa"
+    html = client.get("/saham/BRKO").text
+    assert 'id="hasil-analisa"' in html and "Hasil analisa" in html
+    assert "BUY — rekomendasi PENDING" in html and "Buka rekomendasi" in html and "/laporan/" in html
+    rec = repo.list_recommendations(svc.engine, ticker="BRKO")[0]
+    assert f"/recs/{rec['id']}" in html
+    assert 'id="hasil-analisa"' not in client.get("/saham/BRKO").text   # tampil sekali saja
+
+
+def test_analyze_no_signal_explains_why(make_svc_factory, dash_env):
+    from tests.test_pipeline import frames
+    s = make_svc_factory(NOW, frames=frames())
+    cache = s.cfg.data_dir / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "symbols_NASDAQ.csv").write_text("ticker,name,exchange,is_etf\nFLAT,Flat Inc,NASDAQ,False\n",
+                                              encoding="utf-8")
+    (cache / "symbols_NYSE.csv").write_text("ticker,name,exchange,is_etf\n", encoding="utf-8")
+    c = TestClient(create_app(s.cfg, s.engine, https_only=False, services=s))
+    login(c)
+    html = c.post("/saham/FLAT/analisa", data={"csrf": csrf_of(c.get("/saham/FLAT").text)}).text  # ikut redirect
+    assert "Tidak ada rekomendasi untuk saat ini" in html and "belum terpicu" in html
+    assert "Aturan setup" in html
+    assert "0 item relevan" in html
 
 
 def test_static_assets(client):
@@ -126,3 +147,23 @@ def test_static_assets(client):
     assert lib.status_code == 200 and "LightweightCharts" in lib.text
     assert client.get("/static/vendor/lightweight-charts-5.3.0/LICENSE").status_code == 200
     assert client.get("/static/../app.py").status_code == 404
+
+
+def test_new_listing_explained(make_svc_factory, dash_env):
+    """Saham baru IPO (6 sesi): kartu setup menjelaskan histori kurang, bukan 'data missing/stale'."""
+    import pandas as pd
+    from tests.test_pipeline import frames
+    f = frames()
+    idx = pd.bdate_range("2026-11-20", "2026-11-30")
+    f["NEWC"] = pd.DataFrame({"open": 80.0, "high": 95.0, "low": 79.0, "close": 90.0, "volume": 5e6}, index=idx)
+    s = make_svc_factory(NOW, frames=f)
+    cache = s.cfg.data_dir / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "symbols_NASDAQ.csv").write_text("ticker,name,exchange,is_etf\nNEWC,New Listing Co,NASDAQ,False\n",
+                                              encoding="utf-8")
+    (cache / "symbols_NYSE.csv").write_text("ticker,name,exchange,is_etf\n", encoding="utf-8")
+    c = TestClient(create_app(s.cfg, s.engine, https_only=False, services=s))
+    login(c)
+    html = c.get("/saham/NEWC").text
+    assert "baru listing" in html and "Butuh minimal" in html and "51 sesi" in html and "201 sesi" in html
+    assert "[belum bisa dihitung]" in html and "[data missing/stale]" not in html

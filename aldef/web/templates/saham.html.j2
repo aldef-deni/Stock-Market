@@ -44,6 +44,9 @@
   .lv div { border:1px solid var(--line); border-radius:7px; padding:.35rem } .lv .k { font-size:.72rem; color:var(--muted) }
   .news { list-style:none; padding:0; margin:0 } .news li { padding:.45rem 0; border-bottom:1px solid var(--line) } .news .m { color:var(--muted); font-size:.78rem }
   .up { color:var(--ok) } .down { color:var(--bad) }
+  .result { border-left:4px solid var(--acc); scroll-margin-top:1rem } .result-rec { border-left-color:var(--ok) }
+  .result-error { border-left-color:var(--bad) } .result .headline { font-size:1.1rem; font-weight:600; margin:.5rem 0 }
+  ul.plain { margin:.3rem 0; padding-left:1.1rem; font-size:.88rem } a.btn { text-decoration:none; display:inline-block }
   @media (max-width:700px) { .legend { font-size:.68rem; left:.3rem; right:3.2rem } .legend span { margin-right:.35rem }
     #lwc { height:min(560px, 78vh) } .hero { grid-template-columns:1fr } .price { text-align:left } .hero h1 { font-size:1.5rem } .price .big { font-size:1.9rem } }
 </style>
@@ -61,6 +64,7 @@
       <span class="tag">satuan {{ unit }}{% if unit == "lot" %} · 1 lot = {{ lot_size }} lembar{% endif %}</span>
       <span class="b b-{{ 'ok' if bars.freshness.value == 'ok' else 'stale' }}">data {{ bars.freshness.value }}</span>
       {% if regime %}<span class="b b-{{ regime.regime }}">{{ market }} {{ regime.regime }}</span>{% endif %}
+      {% if new_listing %}<span class="b b-WATCH">baru listing · {{ sessions }} sesi sejak {{ first_session }}</span>{% endif %}
     </div>
   </div>
   <div class="price">
@@ -69,12 +73,47 @@
     {% if s.change is not none %}<span class="chg {{ 'up' if s.change >= 0 else 'down' }}">{{ "▲" if s.change >= 0 else "▼" }} {{ s.change | money(currency) }} ({{ s.change_pct | pct }})</span>{% endif %}
     {% else %}<div class="big muted">—</div>{% endif %}
     <div class="asof">{{ bars.provider }} · close {{ bars.as_of | wib }}{% if bars.note %} · {{ bars.note }}{% endif %}</div>
-    <form method="post" action="/saham/{{ ticker }}/analisa" style="margin-top:.5rem">
+    <form method="post" action="/saham/{{ ticker }}/analisa" id="form-analisa" style="margin-top:.5rem">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="primary" type="submit" title="Jalankan pipeline lengkap (market, trading, news, risk) untuk saham ini">Analisa sekarang</button>
+      <button class="primary" type="submit" id="btn-analisa" title="Jalankan pipeline lengkap (market, trading, news, risk) untuk saham ini">Analisa sekarang</button>
+      <div class="asof" style="max-width:320px;margin-left:auto">Ambil harga &amp; berita terbaru, jalankan semua aturan + risk.
+        Hasil tampil di kartu <b>Hasil analisa</b> di halaman ini.</div>
     </form>
   </div>
 </section>
+
+{% if analisa %}{% set a = analisa %}
+<section class="card result result-{{ a.outcome }}" id="hasil-analisa" aria-live="polite">
+  <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:baseline">
+    <h2 style="margin:0">Hasil analisa</h2>
+    <span class="muted" style="font-size:.82rem">dijalankan {{ a.at | wib_iso }} · run <code>{{ a.run_id }}</code></span>
+  </div>
+  <p class="headline">{{ a.headline }}</p>
+  {% if a.rec %}{% set rc = a.rec %}
+  <div class="lv">
+    <div><div class="k">Action / status</div><span class="b b-{{ rc.action }}">{{ rc.action }}</span> <span class="b b-{{ rc.status }}">{{ rc.status }}</span></div>
+    <div><div class="k">Entry · Stop · Target</div>{{ rc.entry | money(rc.currency) }} · <span class="down">{{ rc.stop | money(rc.currency) }}</span> · <span class="up">{{ rc.target | money(rc.currency) }}</span></div>
+    <div><div class="k">Jumlah</div>{{ rc.quantity }} {{ rc.unit }}</div>
+    <div><div class="k">Skor total</div>{{ rc.total | num(1) }}</div>
+  </div>
+  {% endif %}
+  {% if a.risk_failed %}<div class="bad" style="font-weight:600;margin-top:.4rem">Diblokir karena:</div>
+  <ul class="plain">{% for x in a.risk_failed %}<li><code>{{ x }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if a.reasons %}<ul class="plain">{% for x in a.reasons %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if a.best and not a.rec %}<div class="muted" style="font-size:.85rem;margin-top:.3rem">Aturan setup {{ a.best.setup }} yang belum terpenuhi:</div>
+  <ul class="plain">{% for x in a.best.failed %}<li><code>{{ x }}</code></li>{% endfor %}</ul>{% endif %}
+  <div class="kv" style="margin-top:.6rem;font-size:.88rem">
+    {% if a.regime %}<span class="k">Regime {{ a.market }}</span><span><span class="b b-{{ a.regime.value }}">{{ a.regime.value }}</span> skor {{ a.regime.score | num(1) }}</span>{% endif %}
+    {% if a.data %}<span class="k">Data harga</span><span>{{ a.data.freshness }} · {{ a.data.rows }} bar · close {{ a.data.as_of | wib_iso }}</span>{% endif %}
+    {% if a.news %}<span class="k">Berita/filing diambil</span><span>{{ a.news.count }} item relevan · skor news {{ a.news.score | num(0) }}{% if a.news.tags %} · tag {{ a.news.tags | join(", ") }}{% endif %}{% if a.news.errors %} · {{ a.news.errors }} sumber gagal{% endif %}</span>{% endif %}
+  </div>
+  <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.7rem">
+    {% if a.rec %}<a class="btn" href="/recs/{{ a.rec.id }}">Buka rekomendasi{% if a.rec.status == "PENDING" %} &amp; Approve/Reject{% endif %} →</a>{% endif %}
+    {% if a.report %}<a class="btn" href="/laporan/{{ a.report }}" target="_blank" rel="noopener">Laporan lengkap →</a>{% endif %}
+    <a class="btn" href="/recs?status=PENDING">Semua PENDING →</a>
+  </div>
+</section>
+{% endif %}
 
 {% if s %}
 <section class="tiles">
@@ -82,7 +121,7 @@
   <div class="tile"><div class="k">High / Low</div><div class="v">{{ s.high | money(currency) }} / {{ s.low | money(currency) }}</div></div>
   <div class="tile"><div class="k">Prev close</div><div class="v">{{ s.prev | money(currency) }}</div></div>
   <div class="tile"><div class="k">Volume</div><div class="v">{{ s.volume | compact }}</div></div>
-  <div class="tile"><div class="k">Vol. relatif (20H)</div><div class="v">{{ s.rel_volume | num(2) }}×</div></div>
+  <div class="tile"><div class="k">Vol. relatif (20H)</div><div class="v">{{ s.rel_volume | num(2) }}{% if s.rel_volume is not none %}×{% endif %}</div></div>
   <div class="tile"><div class="k">Nilai transaksi rata² 20H</div><div class="v">{{ s.avg_value_20 | compact }}</div></div>
   <div class="tile" style="grid-column:span 2"><div class="k">Rentang 52 minggu</div>
     {% set span = (s.high_52w - s.low_52w) or 1 %}
@@ -122,7 +161,7 @@
     <h2 style="margin-top:0">Teknikal</h2>
     {% if s %}
     <div class="muted" style="font-size:.8rem">RSI(14) {{ s.rsi | num(1) }} — 30 jenuh jual · 70 jenuh beli</div>
-    <div class="meter"><i style="left:calc({{ (s.rsi or 50) | round(1) }}% - 2px)"></i></div>
+    <div class="meter">{% if s.rsi is not none %}<i style="left:calc({{ s.rsi | round(1) }}% - 2px)"></i>{% endif %}</div>
     <div class="kv">
       <span class="k">MACD / sinyal / histogram</span><span>{{ s.macd | num(3) }} / {{ s.macd_signal | num(3) }} / <b class="{{ 'up' if (s.macd_hist or 0) >= 0 else 'down' }}">{{ s.macd_hist | num(3) }}</b></span>
       <span class="k">ATR(14)</span><span>{{ s.atr | money(currency) }} ({{ s.atr_pct | num(2) }}%)</span>
@@ -150,6 +189,15 @@
 </div>
 
 <h2>Evaluasi setup</h2>
+{% if new_listing %}
+<div class="msg">
+  <b>{{ ticker }} baru listing</b> — histori harga baru <b>{{ sessions }} sesi</b> (sejak {{ first_session }}).
+  Indikator seperti EMA50/EMA200, RSI(14), ATR(14), dan rata-rata volume 20 hari butuh histori lebih panjang,
+  jadi setup belum bisa dievaluasi. Ini bukan error dan nilainya tidak ditebak.
+  {% if ipo %}<br>Data IPO: listing {{ ipo.listing_date or "-" }} · harga penawaran {{ ipo.offer_price | money(currency) }}
+  · return hari-1 {{ ipo.ret_d1 | num(2) }}% · hari-5 {{ ipo.ret_d5 | num(2) }}% · hari-20 {{ ipo.ret_d20 | num(2) }}%{% endif %}
+</div>
+{% endif %}
 <div class="cols">
 {% for x in setups %}{% set g = x.signal %}
   <section class="card">
@@ -167,16 +215,27 @@
       <div><div class="k">R:R</div>{{ x.levels.rr | num(2) }}</div>
     </div>
     {% endif %}
+    {% if x.history_short %}
+    <div class="lv" style="grid-template-columns:repeat(3,1fr)">
+      <div><div class="k">Histori sekarang</div>{{ x.have }} sesi</div>
+      <div><div class="k">Butuh minimal</div>{{ x.need }} sesi</div>
+      <div><div class="k">Kurang</div>{{ x.sessions_left }} sesi (±{{ x.months_left }} bln)</div>
+    </div>
+    <p class="muted" style="font-size:.85rem;margin:.3rem 0">Setup ini baru bisa dievaluasi setelah histori cukup.
+      Aturan di bawah gagal karena indikatornya belum bisa dihitung, bukan karena kondisi harga.</p>
+    <details><summary class="muted" style="cursor:pointer;font-size:.85rem">Lihat {{ x.total }} aturan</summary>
+    {% endif %}
     <ul class="rules">
-      {% for r in g.rules %}<li><span class="{{ 'y' if r.passed else 'n' }}">{{ "✓" if r.passed else "✗" }}</span><span><code>{{ r.rule }}</code> <span class="muted">{{ r.message }}</span></span><span>{{ rv(r) }}</span></li>{% endfor %}
+      {% for r in g.rules %}<li><span class="{{ 'y' if r.passed else 'n' }}">{{ "✓" if r.passed else "✗" }}</span><span><code>{{ r.rule }}</code> <span class="muted">{{ r.message | replace("[data missing/stale]", "[belum bisa dihitung]" if x.history_short else "[data missing/stale]") }}</span></span><span>{{ rv(r) }}</span></li>{% endfor %}
     </ul>
+    {% if x.history_short %}</details>{% endif %}
   </section>
 {% endfor %}
 </div>
 <p class="muted" style="font-size:.82rem">Level dibulatkan ke fraksi harga. Ukuran posisi, batas eksposur, dan aturan risk lainnya dihitung saat
 <b>Analisa sekarang</b> atau job terjadwal — hasilnya menjadi rekomendasi PENDING/BLOCKED.</p>
 
-{% if backtests %}
+{% if backtests | selectattr('metrics.trades') | list %}
 <h2>Backtest saham ini</h2>
 <div class="card wrap"><table>
 <tr><th>Setup</th><th>Periode</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th></tr>

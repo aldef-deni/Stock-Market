@@ -140,8 +140,13 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
             return compact(v)
         return num(v, 2)
 
+    def wib_iso(v):
+        from aldef.core.timeutil import parse_iso_utc
+
+        return fmt_display(parse_iso_utc(v), tz) if v else "-"
+
     templates.env.filters.update(money=money, num=num, wib=lambda dt: fmt_display(dt, tz), pct=pct, compact=compact,
-                                 smart=smart)
+                                 smart=smart, wib_iso=wib_iso)
     templates.env.globals.update(disclaimer=DISCLAIMER, version=__version__, markets=MARKETS, statuses=STATUSES)
 
     @app.middleware("http")
@@ -328,7 +333,10 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         if r.ticker != ticker:
             return RedirectResponse(f"/saham/{r.ticker}", status_code=303)
         ctx = stock.page_context(svc(), r.ticker, r.market)
-        return page(request, "saham.html.j2", **ctx, message=request.query_params.get("msg"))
+        analisa = request.session.pop("analisa", None)  # tampil sekali setelah tombol Analisa diklik
+        if analisa and analisa.get("ticker") != r.ticker:
+            analisa = None
+        return page(request, "saham.html.j2", **ctx, analisa=analisa, message=request.query_params.get("msg"))
 
     @app.get("/api/saham/{ticker}/chart")
     def saham_chart(request: Request, ticker: str):
@@ -352,16 +360,8 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         except Exception as exc:
             return RedirectResponse(f"/saham/{r.ticker}?msg={quote('Analisa gagal: ' + exc.__class__.__name__)}",
                                     status_code=303)
-        t = run.tickers[0] if run.tickers else None
-        if t is not None and t.recommendation is not None:
-            msg = (f"Analisa selesai: {t.recommendation.action.value} · status {t.recommendation.status.value}"
-                   + (" (rekomendasi baru)" if t.created else " (sudah ada untuk sesi data ini)")
-                   + f" · ID {t.stored_id}")
-        elif t is not None and t.exit is not None:
-            msg = f"Analisa selesai: posisi dimiliki → {t.exit.action.value}"
-        else:
-            msg = "Analisa selesai: belum ada sinyal yang memenuhi syarat rekomendasi"
-        return RedirectResponse(f"/saham/{r.ticker}?msg={quote(msg)}", status_code=303)
+        request.session["analisa"] = stock.analysis_summary(run, cfg)
+        return RedirectResponse(f"/saham/{r.ticker}#hasil-analisa", status_code=303)
 
     @app.get("/hasil", response_class=HTMLResponse)
     def hasil(request: Request):

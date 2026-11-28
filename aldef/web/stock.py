@@ -184,9 +184,15 @@ def page_context(svc, ticker: str, market: str) -> dict:
             levels = {"entry": e, "stop": st, "target": tg,
                       "rr": (tg - e) / (e - st) if e > st else None,
                       "stop_pct": (st / e - 1) * 100, "target_pct": (tg / e - 1) * 100}
+        need = trading.min_bars(cfg.setups.setups[s.setup])
+        short = len(df) < need
         setups.append({"signal": s, "levels": levels,
                        "description": cfg.setups.setups[s.setup].description,
-                       "passed": len(s.rules_passed), "total": len(s.rules)})
+                       "passed": len(s.rules_passed), "total": len(s.rules),
+                       # histori belum cukup (mis. saham baru IPO): indikator belum bisa dihitung
+                       "history_short": short, "need": need, "have": len(df),
+                       "sessions_left": max(need - len(df), 0),
+                       "months_left": round(max(need - len(df), 0) / 21, 1)})
 
     regime = next((r for r in repo.latest_regimes(svc.engine) if r["market"] == market), None) \
         if svc.engine is not None else None
@@ -201,7 +207,17 @@ def page_context(svc, ticker: str, market: str) -> dict:
         paper_rows = repo.fetch_all(svc.engine, sa.select(p).where(p.c.ticker == ticker).order_by(p.c.entry_at.desc()))
         bt = backtest_for_ticker(svc.engine, ticker, market, cfg.evaluation.backtest.risk_per_trade_pct)
 
+    ipo = None
+    if svc.engine is not None:
+        ip = schema.ipos
+        with svc.engine.connect() as conn:
+            row = conn.execute(sa.select(ip).where(ip.c.ticker == ticker)).first()
+        ipo = dict(row._mapping) if row else None
+    first_session = hist.index[0].date() if hist is not None and not hist.empty else None
+
     return {"ticker": ticker, "market": market, "currency": ccy, "name": name, "sector": sector,
+            "sessions": len(hist) if hist is not None else 0, "first_session": first_session, "ipo": ipo,
+            "new_listing": hist is not None and 0 < len(hist) < 60,
             "sector_source": sector_src, "bars": bars, "summary": summary, "setups": setups, "regime": regime,
             "news": news, "recs": recs, "paper": paper_rows, "backtests": bt,
             "lot_size": cfg.risk.markets[market].lot_size, "unit": cfg.risk.markets[market].unit,
@@ -292,3 +308,88 @@ def chart_payload(svc, ticker: str, market: str) -> dict:
         "markers": sorted(markers, key=lambda x: x["time"]), "levels": levels,
         "price_decimals": 0 if ccy == "IDR" else 2,
     }
+
+
+# --- ringkasan hasil "Analisa sekarang" (disimpan di sesi, ditampilkan sekali) ------------------
+def _fmt(v) -> str:
+    if v is None:
+        return "-"
+    if isinstance(v, bool):
+        return "ya" if v else "tidak"
+    if isinstance(v, (int, float)):
+        a = abs(v)
+        if a >= 1e9:
+            return f"{v / 1e9:,.2f} M"
+        if a >= 1e6:
+            return f"{v / 1e6:,.2f} jt"
+        return f"{v:,.2f}"
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_fmt(x) for x in v) + "]"
+    return str(v)[:40]
+
+
+def _rule_line(r) -> str:
+    rule = r.rule.split(".", 1)[-1]
+    if r.op and r.op != "is":
+        return f"{rule}: {_fmt(r.value)} {r.op} {_fmt(r.threshold)}"
+    return f"{rule}: {_fmt(r.value)}" + (f" — {r.message[:60]}" if r.message else "")
+
+
+def analysis_summary(run, cfg) -> dict:
+    """Ringkasan kompak (aman untuk cookie sesi) dari run `analyze` satu ticker."""
+    t = run.tickers[0] if run.tickers else None
+    out: dict = {"at": iso_utc(run.started_at), "ticker": t.ticker if t else None, "market": run.market,
+                 "run_id": run.run_id, "outcome": "none", "headline": "", "reasons": [], "risk_failed": [],
+                 "best": None, "rec": None, "report": None, "news": None, "data": None,
+                 "regime": ({"value": run.regime.regime.value, "score": run.regime.score} if run.regime else None)}
+    html_reports = [p for p in run.report_paths if p.endswith(".html") and "_analyze" in p]
+    if html_reports:
+        out["report"] = html_reports[0].replace("\\", "/").rsplit("/", 1)[-1]
+    if t is None:
+        out.update(outcome="error", headline="Analisa tidak menghasilkan data")
+        return out
+    if t.error:
+        out.update(outcome="error", headline="Analisa gagal untuk saham ini", reasons=[t.error[:150]])
+        return out
+    if t.bars is not None:
+        out["data"] = {"freshness": t.bars.freshness.value, "as_of": iso_utc(t.bars.as_of), "rows": len(t.bars.df)}
+    if t.news is not None:
+        out["news"] = {"count": len(t.news.items), "errors": len(t.news.errors), "score": t.news.score,
+                       "tags": t.news.tags[:6]}
+    if t.best is not None:
+        out["best"] = {"setup": t.best.setup, "score": t.best.score, "triggered": t.best.triggered,
+                       "failed": [_rule_line(r) for r in t.best.rules_failed][:6]}
+    r = t.recommendation
+    if r is not None:
+        out["rec"] = {"id": t.stored_id or r.id, "created": t.created, "action": r.action.value,
+                      "status": r.status.value, "total": r.scores.total, "entry": r.entry, "stop": r.stop_loss,
+                      "target": r.target, "quantity": r.quantity, "unit": r.unit, "currency": r.currency}
+        out["risk_failed"] = [_rule_line(x) for x in r.risk_reasons if not x.passed][:6]
+        out["outcome"] = "rec"
+        if r.status.value == "BLOCKED":
+            out["headline"] = f"{r.action.value} — BLOCKED oleh aturan risk (tidak bisa di-approve)"
+        else:
+            out["headline"] = f"{r.action.value} — rekomendasi PENDING menunggu keputusan Anda"
+        if not t.created:
+            out["reasons"].append("Rekomendasi untuk sesi data yang sama sudah ada sebelumnya — tidak dibuat ulang.")
+        return out
+    if t.exit is not None:
+        out.update(outcome="exit", headline=f"Saham ini ada di portfolio Anda → {t.exit.action.value}")
+        out["reasons"] = [_rule_line(x) for x in t.exit.triggered_rules] or ["Tidak ada aturan keluar yang terpenuhi."]
+        return out
+    out["headline"] = "Tidak ada rekomendasi untuk saat ini"
+    sc = cfg.scoring.thresholds
+    if t.bars is not None and t.bars.freshness.value != "ok":
+        out["reasons"].append(f"Data harga {t.bars.freshness.value} — sinyal tidak dibuat dari data yang tidak fresh.")
+    if t.best is None:
+        out["reasons"].append("Tidak ada setup yang aktif untuk pasar ini.")
+    elif not t.best.triggered:
+        need = trading.min_bars(cfg.setups.setups[t.best.setup])
+        if t.bars is not None and len(t.bars.df) < need:
+            out["reasons"].append(f"Histori baru {len(t.bars.df)} sesi; setup {t.best.setup} butuh minimal {need} sesi.")
+        else:
+            out["reasons"].append(f"Setup terbaik ({t.best.setup}) belum terpicu: skor trading {t.best.score:.0f} — "
+                                  f"WATCH butuh ≥ {cfg.setups.watch_min_score:.0f} dan skor total ≥ {sc.watch_min_total:.0f}.")
+    else:
+        out["reasons"].append(f"Setup terpicu, tetapi skor total di bawah ambang BUY ({sc.buy_min_total:.0f}).")
+    return out

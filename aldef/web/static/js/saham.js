@@ -3,6 +3,15 @@
  * Data dari /api/saham/<ticker>/chart (same-origin, butuh login). Tanpa inline script (CSP). */
 (function () {
   "use strict";
+  // Tombol "Analisa sekarang": cegah klik ganda & beri tahu bahwa proses sedang berjalan.
+  var fa = document.getElementById("form-analisa");
+  if (fa) fa.addEventListener("submit", function () {
+    var b = document.getElementById("btn-analisa");
+    if (b) { b.disabled = true; b.textContent = "Menganalisa… (±10–20 detik)"; }
+  });
+  var res = document.getElementById("hasil-analisa");
+  if (res && res.scrollIntoView) res.scrollIntoView({ behavior: "smooth", block: "start" });
+
   var el = document.getElementById("lwc");
   if (!el) return;
   var msg = document.getElementById("chart-msg");
