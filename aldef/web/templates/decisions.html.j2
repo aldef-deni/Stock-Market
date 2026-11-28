@@ -1,0 +1,17 @@
+{% extends "base.html.j2" %}
+{% block title %}Keputusan — Aldef Market{% endblock %}
+{% block content %}
+<h1>Keputusan</h1>
+<div class="card wrap">
+{% if rows %}
+<table><tr><th>Waktu</th><th>Ticker</th><th>Pasar</th><th>Action</th><th>Setup</th><th>Entry</th><th>Keputusan</th><th>Lewat</th><th>Oleh</th><th>Catatan</th><th></th></tr>
+{% for d in rows %}
+<tr><td>{{ d.decided_at | wib }}</td><td><strong>{{ d.ticker }}</strong></td><td>{{ d.market }}</td>
+<td><span class="b b-{{ d.action }}">{{ d.action }}</span></td><td>{{ d.setup or "-" }}</td><td>{{ d.entry | money(d.currency) }}</td>
+<td><span class="b b-{{ d.decision }}">{{ d.decision }}</span></td><td>{{ d.channel }}</td><td>{{ d.actor or "-" }}</td>
+<td class="w">{{ d.note or "" }}</td><td><a href="/recs/{{ d.recommendation_id }}">Detail →</a></td></tr>
+{% endfor %}</table>
+{% else %}<p class="muted">Belum ada keputusan.</p>{% endif %}
+</div>
+<p class="muted">Hasil (paper trading, win rate, drawdown) akan ditambahkan di Fase 3.</p>
+{% endblock %}

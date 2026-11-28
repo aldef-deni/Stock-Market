@@ -1,0 +1,310 @@
+"""Dashboard web (FastAPI): rekomendasi, keputusan, run/job, laporan, regime pasar + webhook Telegram.
+
+Keamanan:
+- Semua halaman wajib login (DASHBOARD_USER / DASHBOARD_PASSWORD dari .env). Jika kredensial atau
+  DASHBOARD_SECRET_KEY kosong/lemah → dashboard menolak semua akses (fail closed).
+- Login dikunci per IP setelah N kali gagal. Cookie sesi ditandatangani, HttpOnly, SameSite=Lax.
+- Semua POST (keputusan, logout) memakai token CSRF.
+- Webhook Telegram diverifikasi dengan header X-Telegram-Bot-Api-Secret-Token.
+- Tidak ada eksekusi order: Approve/Reject hanya mengubah status di database.
+
+Jalankan lokal:  uvicorn aldef.web.app:app --reload
+cPanel/Passenger: passenger_wsgi.py (lihat root project).
+"""
+
+from __future__ import annotations
+
+import hmac
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+
+import sqlalchemy as sa
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from aldef import __version__
+from aldef.core import repo, schema
+from aldef.core.config import AppConfig, load_config
+from aldef.core.timeutil import fmt_display, utcnow
+from aldef.reporting.render import DISCLAIMER, money, num
+
+TEMPLATES = Path(__file__).parent / "templates"
+REPORT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}_(IDX|NASDAQ|NYSE)_[a-z]+\.html$")
+STATUSES = ("PENDING", "APPROVED", "REJECTED", "BLOCKED")
+MARKETS = ("IDX", "NASDAQ", "NYSE")
+
+
+class DashboardAuth:
+    def __init__(self, user: str, password: str, secret: str, max_attempts: int, lock_minutes: float):
+        self.user, self.password, self.secret = user, password, secret
+        self.max_attempts, self.lock_seconds = max_attempts, lock_minutes * 60
+        self._fails: dict[str, tuple[int, float]] = {}
+
+    @classmethod
+    def from_env(cls, cfg: AppConfig) -> "DashboardAuth":
+        d = cfg.settings.dashboard
+        return cls(os.environ.get("DASHBOARD_USER", "").strip(), os.environ.get("DASHBOARD_PASSWORD", ""),
+                   os.environ.get("DASHBOARD_SECRET_KEY", ""), d.login_max_attempts, d.login_lock_minutes)
+
+    @property
+    def problem(self) -> str | None:
+        if not self.user or not self.password:
+            return "DASHBOARD_USER / DASHBOARD_PASSWORD belum di-set di .env"
+        if len(self.password) < 10:
+            return "DASHBOARD_PASSWORD terlalu pendek (minimal 10 karakter)"
+        if len(self.secret) < 32:
+            return "DASHBOARD_SECRET_KEY kosong/terlalu pendek (minimal 32 karakter acak)"
+        return None
+
+    def locked(self, ip: str) -> bool:
+        n, since = self._fails.get(ip, (0, 0.0))
+        if n >= self.max_attempts and time.monotonic() - since < self.lock_seconds:
+            return True
+        if n >= self.max_attempts:
+            self._fails.pop(ip, None)
+        return False
+
+    def check(self, ip: str, user: str, password: str) -> bool:
+        ok = hmac.compare_digest(user.encode(), self.user.encode()) & \
+            hmac.compare_digest(password.encode(), self.password.encode())
+        if ok:
+            self._fails.pop(ip, None)
+            return True
+        n, since = self._fails.get(ip, (0, time.monotonic()))
+        self._fails[ip] = (n + 1, since if n else time.monotonic())
+        return False
+
+
+def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | None = None,
+               telegram_client=None, telegram_env=None) -> FastAPI:
+    cfg = cfg or load_config()
+    if engine is None:
+        from aldef.pipeline.factory import build_engine
+
+        engine = build_engine(cfg)
+    auth = DashboardAuth.from_env(cfg)
+    tz = cfg.settings.app.display_timezone
+    if https_only is None:
+        https_only = (cfg.settings.app.public_base_url or "").startswith("https://")
+
+    app = FastAPI(title="Aldef Market Reader", version=__version__, docs_url=None, redoc_url=None,
+                  openapi_url=None)
+    app.add_middleware(SessionMiddleware, secret_key=auth.secret or secrets.token_urlsafe(32),
+                       session_cookie="aldef_session", max_age=int(cfg.settings.dashboard.session_hours * 3600),
+                       same_site="lax", https_only=https_only)
+
+    templates = Jinja2Templates(directory=str(TEMPLATES))
+    templates.env.filters.update(money=money, num=num, wib=lambda dt: fmt_display(dt, tz))
+    templates.env.globals.update(disclaimer=DISCLAIMER, version=__version__, markets=MARKETS, statuses=STATUSES)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        resp: Response = await call_next(request)
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Content-Security-Policy"] = ("default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                                   "img-src 'self' data:; frame-ancestors 'none'")
+        if https_only:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return resp
+
+    # --- helpers --------------------------------------------------------------------------
+    def ip_of(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def csrf_token(request: Request) -> str:
+        tok = request.session.get("csrf")
+        if not tok:
+            tok = secrets.token_urlsafe(24)
+            request.session["csrf"] = tok
+        return tok
+
+    def check_csrf(request: Request, token: str) -> None:
+        if not token or not hmac.compare_digest(token, request.session.get("csrf", "")):
+            raise HTTPException(403, "Token CSRF tidak valid — muat ulang halaman")
+
+    def page(request: Request, name: str, **ctx) -> HTMLResponse:
+        return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+                                                          "csrf": csrf_token(request), **ctx})
+
+    def require_login(request: Request):
+        if auth.problem:
+            raise HTTPException(503, f"Dashboard belum dikonfigurasi: {auth.problem}")
+        if request.session.get("user") != auth.user:
+            raise _Redirect("/login")
+
+    class _Redirect(Exception):
+        def __init__(self, url):
+            self.url = url
+
+    @app.exception_handler(_Redirect)
+    async def _redir(request: Request, exc: _Redirect):
+        return RedirectResponse(exc.url, status_code=303)
+
+    # --- publik -----------------------------------------------------------------------------
+    @app.get("/healthz")
+    def healthz():
+        try:
+            with engine.connect() as conn:
+                conn.execute(sa.text("SELECT 1"))
+            db = True
+        except Exception:
+            db = False
+        return JSONResponse({"status": "ok" if db else "degraded", "db": db, "version": __version__},
+                            status_code=200 if db else 503)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request):
+        if auth.problem:
+            return HTMLResponse(f"<h1>503</h1><p>Dashboard belum dikonfigurasi: {auth.problem}</p>", 503)
+        return page(request, "login.html.j2", error=None)
+
+    @app.post("/login")
+    def login(request: Request, username: str = Form(""), password: str = Form(""), csrf: str = Form("")):
+        if auth.problem:
+            raise HTTPException(503, auth.problem)
+        check_csrf(request, csrf)
+        ip = ip_of(request)
+        if auth.locked(ip):
+            return page(request, "login.html.j2", error="Terlalu banyak percobaan. Coba lagi nanti.")
+        if not auth.check(ip, username, password):
+            return page(request, "login.html.j2", error="Username atau password salah.")
+        request.session.clear()
+        request.session["user"] = auth.user
+        request.session["csrf"] = secrets.token_urlsafe(24)
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/logout")
+    def logout(request: Request, csrf: str = Form("")):
+        check_csrf(request, csrf)
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    # --- halaman (wajib login) --------------------------------------------------------------
+    @app.get("/", response_class=HTMLResponse)
+    def overview(request: Request):
+        require_login(request)
+        t = schema.recommendations
+        with engine.connect() as conn:
+            counts = dict(conn.execute(sa.select(t.c.status, sa.func.count()).group_by(t.c.status)).all())
+            j = schema.scheduled_jobs
+            jobs = [dict(r._mapping) for r in conn.execute(sa.select(j).order_by(j.c.started_at.desc()).limit(8))]
+        from aldef.pipeline.scheduler import upcoming
+
+        return page(request, "overview.html.j2", regimes=repo.latest_regimes(engine), counts=counts,
+                    pending=repo.list_recommendations(engine, status="PENDING", limit=20), jobs=jobs,
+                    upcoming=upcoming(cfg, n=1)[:6])
+
+    @app.get("/recs", response_class=HTMLResponse)
+    def recs(request: Request, status: str | None = None, market: str | None = None):
+        require_login(request)
+        status = status if status in STATUSES else None
+        market = market if market in MARKETS else None
+        rows = repo.list_recommendations(engine, status=status, market=market, limit=200)
+        return page(request, "recs.html.j2", rows=rows, status=status, market=market)
+
+    @app.get("/recs/{rec_id}", response_class=HTMLResponse)
+    def rec_detail(request: Request, rec_id: str):
+        require_login(request)
+        row = repo.get_recommendation(engine, rec_id)
+        if row is None:
+            raise HTTPException(404, "Rekomendasi tidak ditemukan")
+        d = schema.decisions
+        with engine.connect() as conn:
+            decision = conn.execute(sa.select(d).where(d.c.recommendation_id == rec_id)).first()
+        return page(request, "rec_detail.html.j2", r=row, decision=dict(decision._mapping) if decision else None,
+                    risk_failed=[x for x in row["risk_reasons"] if not x["passed"]],
+                    risk_passed=[x for x in row["risk_reasons"] if x["passed"]],
+                    links=[s for s in row["sources"] if s.get("url")], message=request.query_params.get("msg"))
+
+    @app.post("/recs/{rec_id}/decide")
+    def decide(request: Request, rec_id: str, decision: str = Form(...), note: str = Form(""),
+               csrf: str = Form("")):
+        require_login(request)
+        check_csrf(request, csrf)
+        mapping = {"approve": "APPROVED", "reject": "REJECTED"}
+        if decision not in mapping:
+            raise HTTPException(400, "keputusan tidak valid")
+        try:
+            repo.decide(engine, rec_id, mapping[decision], channel="dashboard", decided_at=utcnow(),
+                        actor=f"dashboard:{auth.user}", note=note.strip()[:500] or None)
+            msg = f"Keputusan tersimpan: {mapping[decision]}"
+        except repo.DecisionError as exc:
+            msg = str(exc)
+        from urllib.parse import quote
+
+        return RedirectResponse(f"/recs/{rec_id}?msg={quote(msg)}", status_code=303)
+
+    @app.get("/decisions", response_class=HTMLResponse)
+    def decisions(request: Request):
+        require_login(request)
+        d, r = schema.decisions, schema.recommendations
+        stmt = (sa.select(d, r.c.ticker, r.c.market, r.c.action, r.c.setup, r.c.entry, r.c.currency)
+                .join(r, r.c.id == d.c.recommendation_id).order_by(d.c.decided_at.desc()).limit(200))
+        return page(request, "decisions.html.j2", rows=repo.fetch_all(engine, stmt))
+
+    @app.get("/runs", response_class=HTMLResponse)
+    def runs(request: Request):
+        require_login(request)
+        r, j = schema.runs, schema.scheduled_jobs
+        return page(request, "runs.html.j2",
+                    runs=repo.fetch_all(engine, sa.select(r).order_by(r.c.started_at.desc()).limit(100)),
+                    jobs=repo.fetch_all(engine, sa.select(j).order_by(j.c.started_at.desc()).limit(100)))
+
+    @app.get("/reports", response_class=HTMLResponse)
+    def reports(request: Request):
+        require_login(request)
+        files = sorted((p for p in cfg.reports_dir.glob("*.html") if REPORT_NAME.match(p.name)),
+                       key=lambda p: p.stat().st_mtime, reverse=True)[:200]
+        return page(request, "reports.html.j2", files=files)
+
+    @app.get("/reports/{name}")
+    def report_file(request: Request, name: str):
+        require_login(request)
+        if not REPORT_NAME.match(name):  # cegah path traversal
+            raise HTTPException(404)
+        path = cfg.reports_dir / name
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="text/html; charset=utf-8")
+
+    # --- webhook Telegram ---------------------------------------------------------------------
+    @app.post("/telegram/webhook")
+    async def telegram_webhook(request: Request):
+        from aldef.core.events import EventLogger
+        from aldef.notify.telegram import BotContext, TelegramClient, TelegramEnv, handle_update
+
+        env = telegram_env or TelegramEnv.load()
+        if not env.configured or len(env.webhook_secret) < 16:
+            raise HTTPException(404)
+        given = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not hmac.compare_digest(given, env.webhook_secret):
+            raise HTTPException(403)
+        update = await request.json()
+        events = EventLogger(cfg.logs_dir, engine)
+        client = telegram_client or TelegramClient(env.token)
+        try:
+            result = handle_update(update, BotContext(cfg=cfg, engine=engine, client=client,
+                                                      owner_chat_id=env.owner_chat_id, events=events))
+        except Exception as exc:  # balas 200 agar Telegram tidak mengulang terus; error dicatat
+            events.log("telegram_webhook_error", "ERROR", error=repr(exc))
+            result = "error"
+        return {"ok": True, "result": result}
+
+    return app
+
+
+def _lazy_app():  # pragma: no cover - dipakai uvicorn "aldef.web.app:app"
+    return create_app()
+
+
+def __getattr__(name):  # pragma: no cover
+    if name == "app":
+        return _lazy_app()
+    raise AttributeError(name)

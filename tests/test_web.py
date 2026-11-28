@@ -1,0 +1,167 @@
+"""Dashboard web: login wajib, fail-closed, kunci login, CSRF, approve/reject, laporan, webhook Telegram."""
+
+import re
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from aldef.core import repo
+from aldef.notify import telegram as tg
+from aldef.pipeline.runner import run_market
+from aldef.web.app import create_app
+from tests.test_telegram import OWNER, FakeTelegram
+
+UTC = timezone.utc
+NOW = datetime(2026, 11, 30, 22, 0, tzinfo=UTC)
+PW = "rahasia-panjang-123"
+
+
+@pytest.fixture()
+def dash_env(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_USER", "owner")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", PW)
+    monkeypatch.setenv("DASHBOARD_SECRET_KEY", "k" * 40)
+
+
+@pytest.fixture()
+def world(make_svc_factory, dash_env):
+    from tests.test_pipeline import frames
+    svc = make_svc_factory(NOW, frames=frames())
+    run = run_market(svc, "NASDAQ", "premarket", tickers=["BRKO"])
+    fake = FakeTelegram()
+    app = create_app(svc.cfg, svc.engine, https_only=False, telegram_client=fake.client(),
+                     telegram_env=tg.TelegramEnv("T:T", OWNER, "s" * 32))
+    return svc, run, TestClient(app), fake
+
+
+def csrf_of(html: str) -> str:
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+def login(client, password=PW, user="owner"):
+    tok = csrf_of(client.get("/login").text)
+    return client.post("/login", data={"username": user, "password": password, "csrf": tok}, follow_redirects=False)
+
+
+def test_pages_require_login(world):
+    _, run, c, _ = world
+    for path in ("/", "/recs", f"/recs/{run.tickers[0].stored_id}", "/decisions", "/runs", "/reports"):
+        r = c.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/login", path
+
+
+def test_healthz_public(world):
+    _, _, c, _ = world
+    r = c.get("/healthz")
+    assert r.status_code == 200 and r.json()["db"] is True
+
+
+def test_login_and_browse(world):
+    svc, run, c, _ = world
+    assert login(c).status_code == 303
+    home = c.get("/")
+    assert home.status_code == 200 and "BRKO" in home.text and "bukan saran keuangan" in home.text
+    assert "RISK_ON" in home.text
+    rec_id = run.tickers[0].stored_id
+    detail = c.get(f"/recs/{rec_id}")
+    assert detail.status_code == 200 and "Approve" in detail.text and "trading.close_above_prior_high" in detail.text
+    assert c.get("/recs?status=PENDING&market=NASDAQ").status_code == 200
+    assert c.get("/recs?status=<script>").status_code == 200  # filter tak dikenal diabaikan
+    assert c.get("/runs").status_code == 200 and "premarket" in c.get("/runs").text
+    assert c.get("/recs/tidak-ada").status_code == 404
+
+
+def test_wrong_password_and_lockout(world):
+    _, _, c, _ = world
+    for _ in range(5):
+        assert "salah" in login(c, password="salah").text
+    r = login(c)  # password benar tapi IP terkunci
+    assert "Terlalu banyak" in r.text
+    assert c.get("/", follow_redirects=False).status_code == 303
+
+
+def test_fail_closed_without_credentials(make_svc_factory, monkeypatch):
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("DASHBOARD_USER", "owner")
+    monkeypatch.setenv("DASHBOARD_SECRET_KEY", "k" * 40)
+    svc = make_svc_factory(NOW)
+    c = TestClient(create_app(svc.cfg, svc.engine, https_only=False))
+    assert c.get("/login").status_code == 503
+    assert c.get("/").status_code == 503
+
+
+def test_weak_password_rejected(make_svc_factory, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_USER", "owner")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "pendek")
+    monkeypatch.setenv("DASHBOARD_SECRET_KEY", "k" * 40)
+    svc = make_svc_factory(NOW)
+    assert TestClient(create_app(svc.cfg, svc.engine, https_only=False)).get("/login").status_code == 503
+
+
+def test_approve_via_dashboard(world):
+    svc, run, c, _ = world
+    login(c)
+    rec_id = run.tickers[0].stored_id
+    tok = csrf_of(c.get(f"/recs/{rec_id}").text)
+    r = c.post(f"/recs/{rec_id}/decide", data={"decision": "approve", "note": "ok", "csrf": tok})
+    assert r.status_code == 200 and "Keputusan tersimpan: APPROVED" in r.text
+    assert repo.get_recommendation(svc.engine, rec_id)["status"] == "APPROVED"
+    assert "dashboard" in c.get("/decisions").text
+    # keputusan kedua ditolak
+    r2 = c.post(f"/recs/{rec_id}/decide", data={"decision": "reject", "csrf": tok})
+    assert "hanya PENDING" in r2.text
+
+
+def test_decide_requires_csrf(world):
+    svc, run, c, _ = world
+    login(c)
+    rec_id = run.tickers[0].stored_id
+    r = c.post(f"/recs/{rec_id}/decide", data={"decision": "approve", "csrf": "palsu"})
+    assert r.status_code == 403
+    assert repo.get_recommendation(svc.engine, rec_id)["status"] == "PENDING"
+
+
+def test_login_requires_csrf(world):
+    _, _, c, _ = world
+    c.get("/login")
+    r = c.post("/login", data={"username": "owner", "password": PW, "csrf": "x"}, follow_redirects=False)
+    assert r.status_code == 403
+
+
+def test_reports_listing_and_traversal(world):
+    svc, run, c, _ = world
+    login(c)
+    name = next(p for p in run.report_paths if p.endswith(".html")).replace("\\", "/").rsplit("/", 1)[-1]
+    assert name in c.get("/reports").text
+    assert c.get(f"/reports/{name}").status_code == 200
+    assert c.get("/reports/..%2F..%2F.env").status_code == 404
+    assert c.get("/reports/secret.html").status_code == 404
+
+
+def test_security_headers(world):
+    _, _, c, _ = world
+    r = c.get("/login")
+    assert r.headers["X-Frame-Options"] == "DENY" and "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+    assert 'name="robots" content="noindex' in r.text
+    cookie = r.headers.get("set-cookie", "")
+    assert "httponly" in cookie.lower() and "samesite=lax" in cookie.lower()
+
+
+def test_telegram_webhook_secret(world):
+    svc, run, c, fake = world
+    rec_id = run.tickers[0].stored_id
+    update = {"update_id": 9, "callback_query": {"id": "cb", "data": f"ap:{rec_id}", "from": {"id": int(OWNER)},
+                                                 "message": {"message_id": 1, "chat": {"id": int(OWNER)}}}}
+    assert c.post("/telegram/webhook", json=update).status_code == 403
+    assert c.post("/telegram/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": "salah"}).status_code == 403
+    assert repo.get_recommendation(svc.engine, rec_id)["status"] == "PENDING"
+    r = c.post("/telegram/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": "s" * 32})
+    assert r.status_code == 200 and r.json()["result"] == "approved"
+    assert repo.get_recommendation(svc.engine, rec_id)["status"] == "APPROVED"
+
+
+def test_webhook_disabled_without_secret(make_svc_factory, dash_env):
+    svc = make_svc_factory(NOW)
+    c = TestClient(create_app(svc.cfg, svc.engine, https_only=False, telegram_env=tg.TelegramEnv("T", OWNER, "")))
+    assert c.post("/telegram/webhook", json={}).status_code == 404

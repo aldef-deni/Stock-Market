@@ -423,6 +423,15 @@ def scheduler_status(limit: int = typer.Option(10, "--limit")):
         typer.echo("  (belum ada)")
 
 
+@app.command("web")
+def web_cmd(host: str = typer.Option("127.0.0.1", "--host"), port: int = typer.Option(8000, "--port"),
+            reload: bool = typer.Option(False, "--reload")):
+    """Jalankan dashboard (uvicorn) — untuk lokal/Docker. Di cPanel pakai passenger_wsgi.py."""
+    import uvicorn
+
+    uvicorn.run("aldef.web.app:app", host=host, port=port, reload=reload, proxy_headers=True)
+
+
 @db_app.command("check")
 def db_check():
     """Cek koneksi database, revisi skema, dan jumlah baris per tabel."""

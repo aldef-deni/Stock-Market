@@ -1,0 +1,14 @@
+{% extends "base.html.j2" %}
+{% block title %}Masuk — Aldef Market{% endblock %}
+{% block content %}
+<div class="card" style="max-width:380px;margin:3rem auto">
+  <h1>Masuk</h1>
+  {% if error %}<p class="bad">{{ error }}</p>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label>Username<br><input name="username" autocomplete="username" required style="width:100%"></label></p>
+    <p><label>Password<br><input name="password" type="password" autocomplete="current-password" required style="width:100%"></label></p>
+    <button class="primary" type="submit">Masuk</button>
+  </form>
+</div>
+{% endblock %}

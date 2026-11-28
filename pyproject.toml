@@ -26,6 +26,11 @@ dependencies = [
     "SQLAlchemy>=2.0",
     "PyMySQL>=1.1",
     "alembic>=1.13",
+    "fastapi>=0.110",
+    "python-multipart>=0.0.9",
+    "itsdangerous>=2.1",
+    "a2wsgi>=1.10",
+    "uvicorn>=0.29",
 ]
 
 [project.optional-dependencies]
@@ -38,7 +43,7 @@ aldef = "aldef.cli:app"
 include = ["aldef*"]
 
 [tool.setuptools.package-data]
-aldef = ["migrations/*.py", "migrations/*.mako", "migrations/versions/*.py", "reporting/templates/*.j2"]
+aldef = ["migrations/*.py", "migrations/*.mako", "migrations/versions/*.py", "reporting/templates/*.j2", "web/templates/*.j2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -50,4 +55,5 @@ addopts = "-m 'not network'"
 filterwarnings = [
     # Berasal dari internal exchange_calendars dengan pandas 3.1, bukan kode aldef.
     "ignore:.*values returning an ndarray that drops timezone.*",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated.*",
 ]

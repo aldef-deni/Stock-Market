@@ -1,0 +1,62 @@
+{% extends "base.html.j2" %}
+{% macro rv(x) %}{{ x.value | num(4) }}{% if x.op and x.op != "is" %} {{ x.op }} {{ x.threshold | num(4) }}{% endif %}{% endmacro %}
+{% block title %}{{ r.ticker }} — Aldef Market{% endblock %}
+{% block content %}
+{% if message %}<div class="msg">{{ message }}</div>{% endif %}
+<h1>{{ r.ticker }} <span class="b b-{{ r.action }}">{{ r.action }}</span> <span class="b b-{{ r.status }}">{{ r.status }}</span></h1>
+<p class="muted">ID <code>{{ r.id }}</code> · {{ r.market }} · {{ r.setup or "-" }} · dibuat {{ r.created_at | wib }} · job {{ r.job or "-" }}</p>
+
+<div class="grid">
+<div class="card"><div class="muted">Level</div>
+  Entry <strong>{{ r.entry | money(r.currency) }}</strong><br>Stop {{ r.stop_loss | money(r.currency) }}<br>Target {{ r.target | money(r.currency) }}<br>
+  R:R {{ r.reward_risk | num(2) }}</div>
+<div class="card"><div class="muted">Ukuran &amp; risiko</div>
+  {{ r.quantity }} {{ r.unit }}<br>Max loss {{ r.max_loss | money(r.currency) }}<br>Max loss IDR {{ r.max_loss_idr | money("IDR") }}<br>
+  Risk <span class="b b-{{ r.risk_verdict }}">{{ r.risk_verdict }}</span></div>
+<div class="card"><div class="muted">Skor</div>
+  market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }}<br>news {{ r.scores.news | num(1) }} ·
+  portfolio {{ r.scores.portfolio | num(1) }}<br><strong>total {{ r.scores.total | num(1) }}</strong></div>
+<div class="card"><div class="muted">Data harga</div>
+  {{ r.data_freshness.provider }}<br>as of {{ r.data_freshness.as_of }}<br>status <code>{{ r.data_freshness.status }}</code></div>
+</div>
+
+<div class="card">
+{% if r.status == "PENDING" %}
+  <form method="post" action="/recs/{{ r.id }}/decide">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label>Catatan (opsional)<br><textarea name="note" rows="2" style="width:100%" maxlength="500"></textarea></label></p>
+    <button class="primary" name="decision" value="approve" type="submit">✅ Approve</button>
+    <button class="danger" name="decision" value="reject" type="submit">❌ Reject</button>
+    <span class="muted">Approve hanya mencatat keputusan — tidak ada order yang dikirim ke broker.</span>
+  </form>
+{% elif decision %}
+  Diputuskan <span class="b b-{{ decision.decision }}">{{ decision.decision }}</span> lewat {{ decision.channel }}
+  oleh {{ decision.actor or "-" }} pada {{ decision.decided_at | wib }}{% if decision.note %} — “{{ decision.note }}”{% endif %}
+{% elif r.status == "BLOCKED" %}
+  <span class="bad">BLOCKED oleh aturan risk — tidak bisa di-approve.</span>
+{% endif %}
+</div>
+
+{% if risk_failed %}
+<h2 class="bad">Risk BLOCK karena</h2>
+<div class="card wrap"><table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
+{% for x in risk_failed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Aturan gagal</h2>
+<div class="card wrap">{% if r.rules_failed %}<table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th><th>Sumber</th><th>Waktu data</th></tr>
+{% for x in r.rules_failed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td>
+<td>{{ x.source or "-" }}</td><td>{{ x.as_of or "-" }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">Tidak ada.</p>{% endif %}</div>
+
+<h2>Aturan lulus</h2>
+<div class="card wrap"><table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
+{% for x in r.rules_passed + risk_passed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td></tr>{% endfor %}
+</table></div>
+
+{% if links %}
+<h2>Berita &amp; filing</h2>
+<div class="card"><ul>{% for s in links[:15] %}<li><a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.provider }}</a>
+ · {{ s.as_of or "-" }}{% if s.note %} · {{ s.note }}{% endif %}</li>{% endfor %}</ul></div>
+{% endif %}
+{% endblock %}

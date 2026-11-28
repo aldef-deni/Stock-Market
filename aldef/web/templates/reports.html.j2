@@ -1,0 +1,9 @@
+{% extends "base.html.j2" %}
+{% block title %}Laporan — Aldef Market{% endblock %}
+{% block content %}
+<h1>Laporan</h1>
+<div class="card">
+{% if files %}<ul>{% for f in files %}<li><a href="/reports/{{ f.name }}" target="_blank" rel="noopener">{{ f.stem }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">Belum ada laporan.</p>{% endif %}
+</div>
+{% endblock %}

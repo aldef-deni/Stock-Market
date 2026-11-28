@@ -1,0 +1,21 @@
+{% extends "base.html.j2" %}
+{% block title %}Run &amp; Job — Aldef Market{% endblock %}
+{% block content %}
+<h1>Run &amp; Job</h1>
+<h2>Job terjadwal</h2>
+<div class="card wrap">
+{% if jobs %}<table><tr><th>Mulai</th><th>Pasar</th><th>Job</th><th>Sesi</th><th>Slot</th><th>Jatuh tempo</th><th>Selesai</th><th>Status</th><th>Run</th><th>Error</th></tr>
+{% for j in jobs %}<tr><td>{{ j.started_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td><td>{{ j.session_date }}</td>
+<td>{{ j.slot }}</td><td>{{ j.due_at | wib }}</td><td>{{ j.finished_at | wib }}</td><td><span class="b b-{{ j.status }}">{{ j.status }}</span></td>
+<td><code>{{ j.run_id or "" }}</code></td><td class="w">{{ j.error or "" }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Belum ada job terjadwal. Pasang cron: <code>aldef scheduler tick</code> tiap 5 menit.</p>{% endif %}
+</div>
+<h2>Semua run</h2>
+<div class="card wrap">
+{% if runs %}<table><tr><th>Mulai</th><th>Selesai</th><th>Pasar</th><th>Job</th><th>Status</th><th>Run ID</th><th>Config</th><th>Error</th></tr>
+{% for r in runs %}<tr><td>{{ r.started_at | wib }}</td><td>{{ r.finished_at | wib }}</td><td>{{ r.market or "-" }}</td><td>{{ r.job }}</td>
+<td><span class="b b-{{ r.status }}">{{ r.status }}</span></td><td><code>{{ r.id }}</code></td><td><code>{{ r.config_hash or "" }}</code></td>
+<td class="w">{{ r.error or "" }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Belum ada run.</p>{% endif %}
+</div>
+{% endblock %}

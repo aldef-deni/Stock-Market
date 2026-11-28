@@ -1,0 +1,39 @@
+{% extends "base.html.j2" %}
+{% block content %}
+<h1>Ringkasan</h1>
+<div class="grid">
+  {% for m in markets %}{% set r = (regimes | selectattr("market", "equalto", m) | first) %}
+  <div class="card"><div class="muted">Regime {{ m }}</div>
+    {% if r %}<div class="stat"><span class="b b-{{ r.regime }}">{{ r.regime }}</span></div>
+    <div class="muted">skor {{ r.score | num(1) }} · {{ r.created_at | wib }}</div>
+    {% else %}<div class="stat muted">-</div><div class="muted">belum ada run</div>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="card"><div class="muted">Rekomendasi</div>
+    <div class="stat">{{ counts.get("PENDING", 0) }} <span class="muted" style="font-size:1rem">PENDING</span></div>
+    <div class="muted">{% for s in statuses %}{{ s }} {{ counts.get(s, 0) }}{{ " · " if not loop.last }}{% endfor %}</div>
+  </div>
+</div>
+
+<h2>Menunggu keputusan</h2>
+<div class="card wrap">
+{% if pending %}
+<table><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>Skor</th><th></th></tr>
+{% for r in pending %}
+<tr><td>{{ r.created_at | wib }}</td><td>{{ r.market }}</td><td><strong>{{ r.ticker }}</strong></td>
+<td><span class="b b-{{ r.action }}">{{ r.action }}</span></td><td>{{ r.setup or "-" }}</td>
+<td>{{ r.entry | money(r.currency) }}</td><td>{{ r.stop_loss | money(r.currency) }}</td><td>{{ r.target | money(r.currency) }}</td>
+<td>{{ r.quantity }} {{ r.unit }}</td><td>{{ r.total_score | num(1) }}</td><td><a href="/recs/{{ r.id }}">Detail →</a></td></tr>
+{% endfor %}</table>
+{% else %}<p class="muted">Tidak ada rekomendasi PENDING.</p>{% endif %}
+</div>
+
+<div class="grid">
+<div class="card wrap"><h2 style="margin-top:0">Jadwal berikutnya</h2>
+<table>{% for j in upcoming %}<tr><td>{{ j.due_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td></tr>{% endfor %}</table></div>
+<div class="card wrap"><h2 style="margin-top:0">Job terakhir</h2>
+{% if jobs %}<table>{% for j in jobs %}<tr><td>{{ j.started_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td>
+<td><span class="b b-{{ j.status }}">{{ j.status }}</span></td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Belum ada job terjadwal.</p>{% endif %}</div>
+</div>
+{% endblock %}
