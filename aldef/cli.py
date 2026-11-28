@@ -17,9 +17,11 @@ app = typer.Typer(help="Aldef Market Reader - rule-based, tanpa AI. Alat bantu r
 db_app = typer.Typer(help="Database (MySQL) & migrasi")
 symbols_app = typer.Typer(help="Daftar simbol/emiten")
 scheduler_app = typer.Typer(help="Scheduler per pasar berbasis kalender bursa")
+telegram_app = typer.Typer(help="Bot Telegram (notifikasi & Approve/Reject)")
 app.add_typer(db_app, name="db")
 app.add_typer(symbols_app, name="symbols")
 app.add_typer(scheduler_app, name="scheduler")
+app.add_typer(telegram_app, name="telegram")
 
 # Konsol Windows sering bukan UTF-8; paksa agar karakter seperti '—' tidak rusak/crash.
 for stream in (sys.stdout, sys.stderr):
@@ -263,6 +265,94 @@ def symbols_update(market: str = typer.Option(..., "--market", "-m")):
                                lot_size=mr.lot_size, is_etf=bool(r["is_etf"]), source=source, updated_at=now)
     svc.events.log("symbols_updated", market=market, count=len(df), source=source)
     typer.echo(f"{len(df)} simbol {market} disimpan (sumber {source})")
+
+
+def _telegram():
+    from aldef.notify.telegram import TelegramClient, TelegramEnv
+
+    env = TelegramEnv.load()
+    if not env.token:
+        typer.secho("TELEGRAM_BOT_TOKEN belum di-set di .env", fg="red", err=True)
+        raise typer.Exit(2)
+    return env, TelegramClient(env.token)
+
+
+@telegram_app.command("test")
+def telegram_test():
+    """Kirim pesan uji ke TELEGRAM_OWNER_CHAT_ID."""
+    from aldef.notify.telegram import DISCLAIMER, TelegramError
+
+    load_config()
+    env, client = _telegram()
+    if not env.owner_chat_id:
+        typer.secho("TELEGRAM_OWNER_CHAT_ID belum di-set. Kirim /start ke bot lalu jalankan "
+                    "`aldef telegram poll` untuk melihat chat ID Anda.", fg="yellow", err=True)
+        raise typer.Exit(2)
+    try:
+        client.send_message(env.owner_chat_id, "✅ Aldef Market Reader terhubung.\n" + DISCLAIMER)
+    except TelegramError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1)
+    typer.secho("Pesan uji terkirim.", fg="green")
+
+
+@telegram_app.command("set-webhook")
+def telegram_set_webhook():
+    """Daftarkan webhook ke <public_base_url>/telegram/webhook (butuh TELEGRAM_WEBHOOK_SECRET)."""
+    import secrets
+
+    cfg = load_config()
+    env, client = _telegram()
+    if not env.webhook_secret:
+        typer.secho("TELEGRAM_WEBHOOK_SECRET belum di-set. Tambahkan ke .env, contoh nilai acak:\n"
+                    f"TELEGRAM_WEBHOOK_SECRET={secrets.token_urlsafe(32)}", fg="yellow", err=True)
+        raise typer.Exit(2)
+    base = (cfg.settings.app.public_base_url or "").rstrip("/")
+    if not base.startswith("https://"):
+        typer.secho("settings.app.public_base_url harus https://...", fg="red", err=True)
+        raise typer.Exit(2)
+    url = f"{base}/telegram/webhook"
+    client.set_webhook(url, env.webhook_secret)
+    typer.secho(f"Webhook terdaftar: {url}", fg="green")
+
+
+@telegram_app.command("delete-webhook")
+def telegram_delete_webhook():
+    """Hapus webhook (wajib sebelum `telegram poll`)."""
+    load_config()
+    _, client = _telegram()
+    client.delete_webhook()
+    typer.echo("Webhook dihapus.")
+
+
+@telegram_app.command("info")
+def telegram_info():
+    """Status webhook di sisi Telegram (URL, update tertunda, error terakhir)."""
+    load_config()
+    _, client = _telegram()
+    info = client.webhook_info()
+    for k in ("url", "pending_update_count", "last_error_date", "last_error_message"):
+        typer.echo(f"{k}: {info.get(k)}")
+
+
+@telegram_app.command("poll")
+def telegram_poll():
+    """Long polling (uji lokal tanpa webhook). Perintah dari chat selain pemilik diabaikan."""
+    from aldef.notify.telegram import BotContext, poll
+
+    cfg = load_config()
+    env, client = _telegram()
+    svc = _services(cfg, False)
+    if not env.owner_chat_id:
+        typer.echo("TELEGRAM_OWNER_CHAT_ID kosong: kirim pesan apa saja ke bot, chat ID akan tampil di sini.")
+        offset = None
+        while True:
+            for u in client.get_updates(offset):
+                offset = u["update_id"] + 1
+                chat = (u.get("message") or {}).get("chat") or {}
+                typer.echo(f"chat_id={chat.get('id')} ({chat.get('username') or chat.get('first_name')})")
+    typer.echo("Polling... (Ctrl+C untuk berhenti)")
+    poll(BotContext(cfg=cfg, engine=svc.engine, client=client, owner_chat_id=env.owner_chat_id, events=svc.events))
 
 
 def _after_run_hook():
