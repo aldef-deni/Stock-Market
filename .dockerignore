@@ -8,6 +8,7 @@
 logs/*
 reports/*
 data/ohlcv
+data/ohlcv_backtest
 data/*.db
 data/portfolio.json
 tests

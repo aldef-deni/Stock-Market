@@ -13,6 +13,8 @@ dist/
 # Data runtime (tidak di-commit)
 data/*.db
 data/ohlcv/
+data/ohlcv_backtest/
+data/ohlcv*/
 data/cache/
 logs/*
 !logs/.gitkeep
