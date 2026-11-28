@@ -85,7 +85,8 @@ class DashboardAuth:
 
 
 def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | None = None,
-               telegram_client=None, telegram_env=None, services=None) -> FastAPI:
+               telegram_client=None, telegram_env=None, services=None,
+               refresh_launcher=None) -> FastAPI:
     cfg = cfg or load_config()
     if engine is None:
         from aldef.pipeline.factory import build_engine
@@ -274,7 +275,41 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         status = status if status in STATUSES else None
         market = market if market in MARKETS else None
         rows = repo.list_recommendations(engine, status=status, market=market, limit=200)
-        return page(request, "recs.html.j2", rows=rows, status=status, market=market)
+        from aldef.pipeline import refresh
+
+        now = utcnow()
+        active = refresh.active_jobs(engine, now)
+        return page(request, "recs.html.j2", rows=rows, status=status, market=market, active_jobs=active,
+                    active_ids=",".join(str(j["id"]) for j in active), last_runs=refresh.last_runs(engine),
+                    message=request.query_params.get("msg"))
+
+    @app.post("/recs/refresh")
+    def recs_refresh(request: Request, market: str = Form(...), csrf: str = Form("")):
+        """Tombol Refresh: jalankan pipeline watchlist sekarang (proses latar belakang)."""
+        require_login(request)
+        check_csrf(request, csrf)
+        from aldef.pipeline import refresh
+
+        markets = list(MARKETS) if market == "ALL" else [market] if market in MARKETS else []
+        if not markets:
+            raise HTTPException(400, "pasar tidak valid")
+        ids = refresh.request(engine, markets, utcnow())
+        launch = refresh_launcher or (lambda job_id: refresh.spawn(job_id, cfg.root))
+        for job_id in ids:
+            launch(job_id)
+        return RedirectResponse(f"/recs?jobs={','.join(map(str, ids))}", status_code=303)
+
+    @app.get("/api/jobs")
+    def api_jobs(request: Request, ids: str = ""):
+        if auth.problem or request.session.get("user") != auth.user:
+            return JSONResponse({"detail": "login diperlukan"}, status_code=401)
+        from aldef.pipeline import refresh
+
+        try:
+            id_list = [int(x) for x in ids.split(",") if x.strip()][:10]
+        except ValueError:
+            raise HTTPException(400, "ids tidak valid")
+        return JSONResponse({"jobs": refresh.status(engine, id_list)}, headers={"Cache-Control": "no-store"})
 
     @app.get("/recs/{rec_id}", response_class=HTMLResponse)
     def rec_detail(request: Request, rec_id: str):

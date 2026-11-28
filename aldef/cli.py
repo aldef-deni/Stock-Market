@@ -522,6 +522,17 @@ def performance_cmd():
         typer.echo(f"Laporan: {p}")
 
 
+@app.command("refresh-job", hidden=True)
+def refresh_job_cmd(job_id: int = typer.Argument(..., help="ID baris scheduled_jobs (job=manual)")):
+    """Internal: dijalankan di latar belakang oleh tombol Refresh dashboard."""
+    from aldef.pipeline import refresh
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    res = refresh.execute(svc, job_id)
+    typer.echo(f"{fmt_display(utcnow(), cfg.settings.app.display_timezone)} refresh-job {res}")
+
+
 @app.command("web")
 def web_cmd(host: str = typer.Option("127.0.0.1", "--host"), port: int = typer.Option(8000, "--port"),
             reload: bool = typer.Option(False, "--reload")):

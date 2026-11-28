@@ -1,7 +1,42 @@
 {% extends "base.html.j2" %}
 {% block title %}Rekomendasi — Aldef Market{% endblock %}
+{% block head %}<script src="/static/js/recs.js" defer></script>
+<style>
+  .refresh { display:grid; grid-template-columns:1fr auto; gap:1rem; align-items:center }
+  .refresh .btns { display:flex; flex-wrap:wrap; gap:.4rem; justify-content:flex-end }
+  .refresh form { margin:0 }
+  .lastrun { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; font-size:.84rem; color:var(--muted); margin-top:.35rem }
+  .jobs { margin-top:.7rem; border-top:1px dashed var(--line); padding-top:.6rem; font-size:.9rem }
+  .jobs li { margin:.2rem 0 } .spin { display:inline-block; width:.8rem; height:.8rem; border:2px solid var(--line);
+    border-top-color:var(--acc); border-radius:50%; animation:sp 1s linear infinite; vertical-align:-2px; margin-right:.35rem }
+  @keyframes sp { to { transform:rotate(360deg) } }
+  @media (max-width:700px) { .refresh { grid-template-columns:1fr } .refresh .btns { justify-content:flex-start } }
+</style>{% endblock %}
 {% block content %}
 <h1>Rekomendasi</h1>
+{% if message %}<div class="msg">{{ message }}</div>{% endif %}
+<section class="card" id="refresh-card" data-jobs="{{ request.query_params.get('jobs') or active_ids }}">
+  <div class="refresh">
+    <div>
+      <strong>Perbarui rekomendasi</strong>
+      <div class="muted" style="font-size:.85rem">Ambil harga &amp; berita terbaru lalu jalankan ulang semua aturan untuk watchlist
+        (±1–2 menit per pasar, berjalan di latar belakang). Data harian: rekomendasi baru biasanya muncul setelah sesi bursa
+        ditutup; sinyal yang sama untuk sesi data yang sama tidak dibuat dobel.</div>
+      <div class="lastrun">{% for m in markets %}<span>{{ m }}: {% if last_runs.get(m) %}{{ last_runs[m].finished_at | wib }} ({{ last_runs[m].job }}){% else %}belum pernah{% endif %}</span>{% endfor %}</div>
+    </div>
+    <div class="btns">
+      {% for m in markets | list + ["ALL"] %}
+      <form method="post" action="/recs/refresh" class="refresh-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="market" value="{{ m }}">
+        <button type="submit" {% if m == "ALL" %}class="primary"{% endif %}>↻ {{ "Semua pasar" if m == "ALL" else m }}</button>
+      </form>
+      {% endfor %}
+    </div>
+  </div>
+  <ul class="jobs plain" id="job-status" {% if not active_jobs and not request.query_params.get('jobs') %}hidden{% endif %}>
+    {% for j in active_jobs %}<li><span class="spin"></span>{{ j.market }}: sedang berjalan sejak {{ j.started_at | wib }}</li>{% endfor %}
+  </ul>
+</section>
 <form method="get" action="/recs" class="card">
   <label>Status <select name="status"><option value="">Semua</option>
     {% for s in statuses %}<option value="{{ s }}" {{ "selected" if s == status }}>{{ s }}</option>{% endfor %}</select></label>

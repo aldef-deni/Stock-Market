@@ -179,3 +179,46 @@ def test_times_rendered_as_local_time_elements(world):
     assert 'src="/static/js/local-time.js"' in html and 'id="tz-mode"' in html
     js = c.get("/static/js/local-time.js")
     assert js.status_code == 200 and "resolvedOptions().timeZone" in js.text
+
+
+# --- tombol Refresh rekomendasi ------------------------------------------------------------------
+def test_refresh_button_runs_pipeline_in_background(make_svc_factory, dash_env):
+    from tests.test_pipeline import frames
+    from aldef.pipeline import refresh as rf
+    svc = make_svc_factory(NOW, frames=frames())
+    launched = []
+    app = create_app(svc.cfg, svc.engine, https_only=False, services=svc, refresh_launcher=launched.append)
+    c = TestClient(app)
+    login(c)
+    page_ = c.get("/recs").text
+    assert "Perbarui rekomendasi" in page_ and 'action="/recs/refresh"' in page_
+    assert 'src="/static/js/recs.js"' in page_
+    tok = csrf_of(page_)
+    assert c.post("/recs/refresh", data={"market": "NASDAQ", "csrf": "palsu"}).status_code == 403
+    assert c.post("/recs/refresh", data={"market": "XYZ", "csrf": tok}).status_code == 400
+    r = c.post("/recs/refresh", data={"market": "NASDAQ", "csrf": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/recs?jobs=")
+    assert len(launched) == 1
+    job_id = launched[0]
+    # klik kedua saat masih berjalan → tidak membuat job baru
+    c.post("/recs/refresh", data={"market": "NASDAQ", "csrf": tok}, follow_redirects=False)
+    assert launched == [job_id, job_id]
+    st = c.get(f"/api/jobs?ids={job_id}").json()["jobs"][0]
+    assert st["status"] == "running" and st["market"] == "NASDAQ"
+    # proses latar belakang (di sini dijalankan langsung): watchlist fake → selesai
+    res = rf.execute(svc, job_id)
+    assert res["status"] == "ok"
+    st = c.get(f"/api/jobs?ids={job_id}").json()["jobs"][0]
+    assert st["status"] == "ok" and st["run_id"]
+    assert "NASDAQ: " in c.get("/recs").text
+
+
+def test_refresh_all_and_api_requires_login(make_svc_factory, dash_env):
+    svc = make_svc_factory(NOW)
+    launched = []
+    c = TestClient(create_app(svc.cfg, svc.engine, https_only=False, services=svc, refresh_launcher=launched.append))
+    assert c.get("/api/jobs?ids=1").status_code == 401
+    login(c)
+    c.post("/recs/refresh", data={"market": "ALL", "csrf": csrf_of(c.get("/recs").text)})
+    assert len(launched) == 3
+    assert c.get("/api/jobs?ids=abc").status_code == 400

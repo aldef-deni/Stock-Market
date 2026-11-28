@@ -39,7 +39,7 @@ from aldef.modules import trading
 from aldef.pipeline import scoring
 from aldef.providers.base import CorporateEvent, NewsProvider
 
-JOBS = ("premarket", "intraday", "postclose", "analyze")
+JOBS = ("premarket", "intraday", "postclose", "analyze", "manual")  # manual = tombol Refresh dashboard
 
 
 # --- layanan yang bisa diganti (untuk test) ---------------------------------------------
