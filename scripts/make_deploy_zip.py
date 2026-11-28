@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXCLUDE_PREFIXES = ("tests/", "scripts/", "docs/")
 EXCLUDE_FILES = {".gitattributes"}
 # File data yang Anda isi/kelola sendiri di server: default TIDAK ikut agar tidak tertimpa.
-USER_DATA = {"data/idx_emiten.csv", "data/idx_disclosures.csv", "data/ipo_idx.csv"}
+USER_DATA = {"data/idx_emiten.csv", "data/idx_disclosures.csv", "data/ipo_idx.csv", "data/macro_id.csv"}
 
 
 def git(*args: str) -> bytes:
