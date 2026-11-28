@@ -17,7 +17,24 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MarketCode = Literal["NASDAQ", "NYSE", "IDX"]
 MARKETS: tuple[str, ...] = ("NASDAQ", "NYSE", "IDX")
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
+
+
+def find_project_root() -> Path:
+    """Folder project (berisi config/ dan .env), urutan pencarian:
+    1. env ALDEF_HOME   2. folder kerja saat ini (atau induknya)   3. folder kode sumber.
+    Penting saat paket di-install non-editable (kode berada di site-packages)."""
+    env = os.environ.get("ALDEF_HOME", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    cwd = Path.cwd().resolve()
+    for p in (cwd, *cwd.parents):
+        if (p / "config" / "settings.yaml").exists():
+            return p
+    return SOURCE_ROOT
+
+
+PROJECT_ROOT = SOURCE_ROOT  # dipakai test (konfigurasi bawaan repo)
 
 
 class Strict(BaseModel):
@@ -458,7 +475,7 @@ CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml",
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
-    root = Path(root) if root else PROJECT_ROOT
+    root = Path(root) if root else find_project_root()
     if load_env:
         load_dotenv(root / ".env", override=False)
     cfg_dir = root / "config"

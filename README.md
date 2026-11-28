@@ -82,9 +82,14 @@ EDGAR_USER_AGENT=NamaAnda email-anda@contoh.com
 ```
 
 ```powershell
-aldef db upgrade
+aldef db check        # koneksi, revisi skema, jumlah baris per tabel
+aldef db upgrade      # buat/perbarui tabel
 aldef config-check
 ```
+
+> **Lokasi project.** `aldef` mencari folder project (yang berisi `config/` dan `.env`) dari
+> env `ALDEF_HOME`, lalu dari folder tempat perintah dijalankan. Di hosting/cron, jalankan
+> dari folder project atau set `ALDEF_HOME=/home/<user>/<folder-project>`.
 
 > Untuk mencoba tanpa MySQL, isi sementara `DATABASE_URL=sqlite:///data/aldef-dev.db`,
 > atau tambahkan `--no-db` pada `run`/`analyze` (tidak ada yang disimpan ke database).

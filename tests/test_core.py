@@ -143,3 +143,16 @@ def test_cross_validation_target_below_min_rr(cfg):
     cfg2 = cfg.model_copy(update={"setups": cfg.setups.model_copy(update={"setups": {"pullback_ema": bad}})})
     with pytest.raises(ConfigError, match="selalu BLOCK"):
         validate_cross(cfg2)
+
+
+def test_find_project_root(tmp_path, monkeypatch):
+    from aldef.core.config import SOURCE_ROOT, find_project_root
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.yaml").write_text("x: 1", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    monkeypatch.delenv("ALDEF_HOME", raising=False)
+    monkeypatch.chdir(tmp_path / "sub")
+    assert find_project_root() == tmp_path.resolve()          # dari folder kerja / induknya
+    monkeypatch.setenv("ALDEF_HOME", str(SOURCE_ROOT))
+    assert find_project_root() == SOURCE_ROOT                 # ALDEF_HOME menang

@@ -263,15 +263,56 @@ def symbols_update(market: str = typer.Option(..., "--market", "-m")):
     typer.echo(f"{len(df)} simbol {market} disimpan (sumber {source})")
 
 
+@db_app.command("check")
+def db_check():
+    """Cek koneksi database, revisi skema, dan jumlah baris per tabel."""
+    import sqlalchemy as sa
+
+    from aldef.core import schema
+    from aldef.core.db import current_revision, head_revision, make_engine
+
+    cfg = load_config()
+    typer.echo(f"Folder project : {cfg.root}")
+    try:
+        url = sa.engine.make_url(cfg.database_url())
+    except RuntimeError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(2)
+    typer.echo(f"Database       : {url.drivername} user={url.username} host={url.host}:{url.port} db={url.database}")
+    engine = make_engine(str(url.render_as_string(hide_password=False)))
+    try:
+        with engine.connect() as conn:
+            version = conn.execute(sa.text("SELECT VERSION()" if engine.dialect.name == "mysql"
+                                           else "SELECT sqlite_version()")).scalar()
+    except Exception as exc:
+        typer.secho(f"Koneksi GAGAL: {exc.__class__.__name__}: {str(exc).splitlines()[0]}", fg="red", err=True)
+        raise typer.Exit(1)
+    typer.secho(f"Koneksi OK     : server {version}", fg="green")
+    cur, head = current_revision(engine), head_revision()
+    if cur != head:
+        typer.secho(f"Skema          : revisi {cur}, terbaru {head} -> jalankan: aldef db upgrade", fg="yellow")
+        raise typer.Exit(1)
+    typer.secho(f"Skema          : revisi {cur} (terbaru)", fg="green")
+    with engine.connect() as conn:
+        for t in schema.metadata.sorted_tables:
+            n = conn.execute(sa.select(sa.func.count()).select_from(t)).scalar()
+            typer.echo(f"  {t.name:16} {n:>8} baris")
+
+
 @db_app.command("upgrade")
 def db_upgrade():
     """Jalankan migrasi skema ke versi terbaru."""
     from aldef.core.db import current_revision, make_engine, upgrade
 
     cfg = load_config()
-    engine = make_engine(cfg.database_url())
-    upgrade(engine)
-    typer.echo(f"Skema database pada revisi {current_revision(engine)} ({engine.dialect.name})")
+    try:
+        engine = make_engine(cfg.database_url())
+        upgrade(engine)
+    except Exception as exc:
+        typer.secho(f"Migrasi GAGAL: {exc.__class__.__name__}: {str(exc).splitlines()[0]}\n"
+                    f"Cek dulu koneksi dengan: aldef db check", fg="red", err=True)
+        raise typer.Exit(1)
+    typer.secho(f"Skema database pada revisi {current_revision(engine)} ({engine.dialect.name})", fg="green")
 
 
 if __name__ == "__main__":
