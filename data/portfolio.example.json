@@ -1,0 +1,37 @@
+{
+  "updated_at": "2026-11-28T00:00:00Z",
+  "positions": [
+    {
+      "ticker": "BBRI.JK",
+      "market": "IDX",
+      "quantity": 10,
+      "unit": "lot",
+      "avg_price": 3950,
+      "opened_at": "2026-10-15",
+      "stop_loss": 3700,
+      "target": 4600,
+      "sector": "Financial Services"
+    },
+    {
+      "ticker": "AAPL",
+      "market": "NASDAQ",
+      "quantity": 5,
+      "unit": "share",
+      "avg_price": 320.5,
+      "opened_at": "2026-09-02",
+      "stop_loss": 300,
+      "target": 400,
+      "sector": "Technology"
+    }
+  ],
+  "dividends": [
+    {
+      "ticker": "BBRI.JK",
+      "ex_date": "2026-12-20",
+      "pay_date": "2027-01-10",
+      "amount_per_share": 135,
+      "currency": "IDR",
+      "source": "manual (keterbukaan informasi BEI)"
+    }
+  ]
+}

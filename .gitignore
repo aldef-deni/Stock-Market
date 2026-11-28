@@ -22,3 +22,6 @@ reports/*
 # Editor
 .vscode/
 .idea/
+
+# Data pribadi (posisi riil)
+data/portfolio.json

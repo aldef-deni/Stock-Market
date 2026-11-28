@@ -1,0 +1,58 @@
+# Modul news: RSS + filing resmi, tagging kata kunci, sentimen kamus (bisa dimatikan).
+
+enabled: true
+lookback_hours: 72                 # hanya item dalam N jam terakhir yang dinilai
+sentiment_enabled: true
+
+# Feed RSS per wilayah. {ticker} diganti dengan ticker (IDX: dengan akhiran .JK).
+# Feed ini tidak resmi dan bisa berubah/berhenti sewaktu-waktu.
+feeds:
+  US:
+    - name: yahoo_finance
+      url: "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US"
+  ID:
+    - name: yahoo_finance
+      url: "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=ID&lang=en-US"
+
+# SEC EDGAR (resmi). User-Agent diambil dari env EDGAR_USER_AGENT (nama + email). Jika kosong,
+# EDGAR dilewati dan ditandai missing (tidak mengirim request tanpa identitas).
+edgar:
+  enabled: true
+  forms: ["8-K"]
+  lookback_days: 7
+  request_pause_seconds: 0.2       # SEC: maksimal 10 request/detik
+  # Item 8-K → tag (rule-based, dari kode item resmi SEC)
+  item_tags:
+    "1.01": [agreement]
+    "1.03": [bankruptcy]
+    "2.01": [merger]
+    "2.02": [earnings]
+    "3.01": [delisting]
+    "5.02": [management_change]
+    "8.01": [other_event]
+
+# Keterbukaan informasi IDX. Situs idx.co.id dilindungi anti-bot dan ToS-nya tidak mengizinkan
+# scraping otomatis, jadi sumber default adalah file CSV manual:
+#   kolom: date (YYYY-MM-DD atau ISO8601), ticker (mis. BBRI.JK), title, url
+idx_disclosure:
+  enabled: true
+  manual_file: data/idx_disclosures.csv
+
+tags:
+  earnings: [earnings, "quarterly results", "financial results", revenue, eps, guidance, "laporan keuangan", laba]
+  dividend: [dividend, dividen]
+  merger: [merger, acquisition, acquire, acquires, akuisisi, "take over", takeover]
+  buyback: [buyback, "share repurchase", "buy back", "pembelian kembali"]
+  rights_issue: ["rights issue", hmetd, "penawaran umum terbatas", "pmhmetd"]
+  suspension: ["trading halt", suspensi, "penghentian sementara", "suspended trading", "trading suspended", delisting, "suspensi perdagangan"]
+
+sentiment:
+  positive: [beat, beats, upgrade, upgraded, record, surge, surges, soar, soars, growth, raises, raised,
+             outperform, strong, profit, rally, gains, naik, melonjak, untung, positif, tumbuh]
+  negative: [miss, misses, downgrade, downgraded, lawsuit, fraud, plunge, plunges, cut, cuts, weak,
+             loss, losses, probe, investigation, recall, bankruptcy, turun, rugi, anjlok, negatif, gugatan]
+
+score:
+  neutral: 50                      # skor news tanpa sinyal
+  per_point: 5                     # +/- per poin sentimen bersih
+  official_suspension: 0           # skor jika ada suspensi dari sumber resmi

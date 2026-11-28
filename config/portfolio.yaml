@@ -1,0 +1,14 @@
+# Modul portfolio: posisi dibaca dari file JSON (multi-mata uang).
+
+file: data/portfolio.json          # contoh format: data/portfolio.example.json
+
+# Aturan keluar untuk posisi yang dimiliki → SELL jika salah satu terpenuhi, selain itu HOLD.
+exit_rules:
+  stop_hit: true                   # close <= stop_loss posisi
+  target_hit: true                 # close >= target posisi (ambil untung)
+  trend_break_ema: 50              # close < EMA50 → SELL. null untuk menonaktifkan.
+
+dividend_lookahead_days: 30        # jadwal dividen yang ditampilkan di laporan
+
+score:
+  unknown_sector: 50               # skor portfolio jika sektor kandidat tidak diketahui

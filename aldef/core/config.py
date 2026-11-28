@@ -318,6 +318,66 @@ class RiskConfig(Strict):
         return v
 
 
+# --- news.yaml ---------------------------------------------------------------
+class FeedDef(Strict):
+    name: str
+    url: str
+
+
+class EdgarDef(Strict):
+    enabled: bool = True
+    forms: list[str] = ["8-K"]
+    lookback_days: int = Field(7, ge=1)
+    request_pause_seconds: float = Field(0.2, ge=0.1)
+    item_tags: dict[str, list[str]] = {}
+
+
+class IdxDisclosureDef(Strict):
+    enabled: bool = True
+    manual_file: str = "data/idx_disclosures.csv"
+
+
+class NewsScore(Strict):
+    neutral: float = Field(50, ge=0, le=100)
+    per_point: float = Field(5, ge=0)
+    official_suspension: float = Field(0, ge=0, le=100)
+
+
+class Sentiment(Strict):
+    positive: list[str] = []
+    negative: list[str] = []
+
+
+class NewsConfig(Strict):
+    enabled: bool = True
+    lookback_hours: int = Field(72, ge=1)
+    sentiment_enabled: bool = True
+    feeds: dict[Literal["US", "ID"], list[FeedDef]] = {}
+    edgar: EdgarDef = EdgarDef()
+    idx_disclosure: IdxDisclosureDef = IdxDisclosureDef()
+    tags: dict[str, list[str]] = {}
+    sentiment: Sentiment = Sentiment()
+    score: NewsScore = NewsScore()
+
+
+# --- portfolio.yaml ----------------------------------------------------------
+class ExitRules(Strict):
+    stop_hit: bool = True
+    target_hit: bool = True
+    trend_break_ema: int | None = Field(50, ge=2)
+
+
+class PortfolioScore(Strict):
+    unknown_sector: float = Field(50, ge=0, le=100)
+
+
+class PortfolioConfig(Strict):
+    file: str = "data/portfolio.json"
+    exit_rules: ExitRules = ExitRules()
+    dividend_lookahead_days: int = Field(30, ge=1)
+    score: PortfolioScore = PortfolioScore()
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -326,6 +386,8 @@ class AppConfig(Strict):
     setups: Setups
     market: MarketConfig
     risk: RiskConfig
+    news: NewsConfig
+    portfolio: PortfolioConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -364,7 +426,8 @@ def _read_yaml(path: Path) -> dict:
     return data
 
 
-CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml")
+CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml", "news.yaml",
+                "portfolio.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -383,6 +446,8 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         setups=Setups.model_validate(raw["setups.yaml"]),
         market=MarketConfig.model_validate(raw["market.yaml"]),
         risk=RiskConfig.model_validate(raw["risk.yaml"]),
+        news=NewsConfig.model_validate(raw["news.yaml"]),
+        portfolio=PortfolioConfig.model_validate(raw["portfolio.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
 
