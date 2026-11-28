@@ -213,3 +213,33 @@ def get_instrument(engine: Engine | None, ticker: str) -> dict | None:
     with engine.connect() as conn:
         row = conn.execute(sa.select(schema.instruments).where(schema.instruments.c.ticker == ticker)).first()
     return dict(row._mapping) if row else None
+
+
+# --- fundamental (cache) ---------------------------------------------------------------------
+def get_fundamentals(engine: Engine | None, ticker: str) -> dict | None:
+    if engine is None:
+        return None
+    t = schema.fundamentals
+    with engine.connect() as conn:
+        row = conn.execute(sa.select(t).where(t.c.ticker == ticker)).first()
+    return dict(row._mapping) if row else None
+
+
+def save_fundamentals(engine: Engine | None, *, ticker: str, market: str, data: dict, fetched_at: datetime) -> None:
+    if engine is None:
+        return
+    with engine.begin() as conn:
+        upsert(conn, schema.fundamentals, dict(ticker=ticker, market=market, sector=(data.get("sector") or None),
+                                               provider=data.get("provider", "unknown"), fetched_at=fetched_at,
+                                               data=data), keys=["ticker"])
+
+
+def sector_pes(engine: Engine | None, market: str, sector: str | None, exclude: str) -> list[float]:
+    """P/E (>0) peer di pasar & sektor yang sama dari cache fundamental."""
+    if engine is None or not sector:
+        return []
+    t = schema.fundamentals
+    with engine.connect() as conn:
+        rows = conn.execute(sa.select(t.c.data).where(t.c.market == market, t.c.sector == sector,
+                                                      t.c.ticker != exclude)).all()
+    return [float(r.data["pe"]) for r in rows if isinstance(r.data, dict) and (r.data.get("pe") or 0) > 0]

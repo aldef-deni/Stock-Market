@@ -111,6 +111,7 @@ class Scores(_Base):
     trading: float = 0.0
     news: float = 0.0
     portfolio: float = 0.0
+    valuation: float | None = None   # modul valuasi (fundamental); None = data tidak tersedia
     total: float = 0.0
 
 

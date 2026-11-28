@@ -31,6 +31,7 @@ class IpoStats:
     ret_d20: float | None
     avg_volume: float | None
     note: str = ""
+    valuation: dict | None = None       # ringkasan modul valuasi (skor, P/E, P/S, market cap)
 
 
 def listing_stats(rec: IpoRecord, bars: pd.DataFrame | None) -> IpoStats:

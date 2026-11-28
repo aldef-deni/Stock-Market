@@ -15,7 +15,7 @@
   Risk <span class="b b-{{ r.risk_verdict }}">{{ r.risk_verdict }}</span></div>
 <div class="card"><div class="muted">Skor</div>
   market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }}<br>news {{ r.scores.news | num(1) }} ·
-  portfolio {{ r.scores.portfolio | num(1) }}<br><strong>total {{ r.scores.total | num(1) }}</strong></div>
+  portfolio {{ r.scores.portfolio | num(1) }} · valuasi {{ r.scores.get("valuation") | num(1) }}<br><strong>total {{ r.scores.total | num(1) }}</strong></div>
 <div class="card"><div class="muted">Data harga</div>
   {{ r.data_freshness.provider }}<br>as of {{ r.data_freshness.as_of | wib_iso }}<br>status <code>{{ r.data_freshness.status }}</code></div>
 </div>

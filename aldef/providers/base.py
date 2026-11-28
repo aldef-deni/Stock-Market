@@ -87,6 +87,9 @@ class PriceProvider(ABC):
     def corporate_events(self, ticker: str) -> list[CorporateEvent]:  # pragma: no cover - opsional
         return []
 
+    def fundamentals(self, ticker: str) -> dict:  # pragma: no cover - opsional
+        raise NotImplementedError(f"{self.name}: data fundamental tidak didukung")
+
 
 class FxProvider(ABC):
     name: str

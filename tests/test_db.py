@@ -17,7 +17,7 @@ UTC = timezone.utc
 
 
 def test_migration_reaches_head(engine):
-    assert current_revision(engine) == head_revision() == "0004"
+    assert current_revision(engine) == head_revision() == "0005"
 
 
 def test_migrations_match_schema(engine):

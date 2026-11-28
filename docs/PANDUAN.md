@@ -337,6 +337,34 @@ resmi Nasdaq Trader (di-cache 24 jam di `data/cache/`). Isi halaman:
 
 Lisensi library chart: `aldef/web/static/vendor/lightweight-charts-5.3.0/LICENSE` (Apache-2.0) & `NOTICE.txt`.
 
+## Makro & valuasi
+
+### Data makro (Market Analyst)
+
+Aturan makro ikut menentukan **regime pasar** (`config/market.yaml` → `macro`). Aturan yang datanya
+kosong atau basi (> 75 hari) **dicatat tetapi tidak dihitung** dalam skor regime.
+
+| Pasar | Aturan | Sumber |
+|---|---|---|
+| NASDAQ, NYSE | Fed Funds naik ≤ 25 bps dalam 6 bulan · inflasi CPI tahunan ≤ 4% · aturan Sahm < 0,5 | FRED |
+| IDX | BI Rate naik ≤ 25 bps dalam 6 bulan · inflasi dalam sasaran BI (1,5–3,5%) | `data/macro_id.csv` (manual) |
+
+- **FRED gratis.** Tanpa key dipakai unduhan CSV publik; isi `FRED_API_KEY` di `.env` (gratis, daftar
+  di fred.stlouisfed.org) untuk API resmi yang lebih andal. Data di-cache 12 jam di `data/cache/`.
+  Sumber: FRED, Federal Reserve Bank of St. Louis.
+- **Indonesia**: isi `data/macro_id.csv` dari bi.go.id (tidak di-scrape). Kolom `date,bi_rate,inflation_yoy`,
+  satu baris per bulan, mis. `2026-10-01,5.75,2.6`. Ekspor Excel Indonesia (`;` dan koma desimal) juga terbaca.
+
+### Valuasi (fundamental)
+
+Modul valuasi (`config/valuation.yaml`) menilai P/E (dan dibanding 1,5× median P/E sektor bila ada
+≥ 3 peer tersimpan), P/B, ROE, debt/equity, profit margin, dan kapitalisasi pasar. Data dari yfinance
+(tidak resmi), di-cache 7 hari di tabel `fundamentals`. Data kosong (mis. debt/equity bank) tidak dihitung.
+
+Skor valuasi tampil di setiap rekomendasi, halaman saham (kartu **Valuasi**), dan tabel IPO. Bobotnya
+ke skor total **0** secara default (`config/scoring.yaml` → `weights.valuation`); naikkan, mis. `0.10`,
+bila ingin valuasi ikut memengaruhi BUY/WATCH.
+
 ## Fase 3 — Evaluasi
 
 Konfigurasi di `config/evaluation.yaml`: biaya beli/jual & slippage per pasar (**cek ulang ke broker

@@ -36,10 +36,12 @@ Pasar yang dicakup: **NASDAQ** dan **NYSE** (Amerika Serikat, USD) serta **IDX**
 
 ### Analisa pasar
 - **Regime pasar** (risk-on / neutral / risk-off) dari posisi indeks terhadap MA50/MA200, VIX, yield US 10Y, dan USD/IDR.
+- **Makroekonomi**: suku bunga The Fed, inflasi CPI, dan aturan Sahm (risiko resesi) dari FRED untuk AS; BI Rate dan inflasi Indonesia untuk IDX.
 - **Sinyal teknikal**: RSI, EMA/SMA, MACD, ATR, volume relatif, breakout, support/resistance — setup didefinisikan di config (`breakout_volume`, `pullback_ema`).
 - **Berita & katalis**: RSS, filing resmi SEC EDGAR 8-K, keterbukaan informasi IDX; tagging kata kunci (earnings, dividen, merger, buyback, rights issue, suspensi) dan skor sentimen kamus.
 - **Portofolio** multi-mata uang: P/L dalam USD & IDR, sinyal keluar (stop/target/tren patah), jadwal dividen.
-- **IPO & listing baru**: kalender IPO dan statistik return hari ke-1/5/20 setelah listing.
+- **Valuasi fundamental**: P/E (termasuk dibanding median sektor), P/B, P/S, ROE, debt/equity, profit margin, dan kapitalisasi pasar — untuk saham dan IPO.
+- **IPO & listing baru**: kalender IPO, statistik return hari ke-1/5/20 setelah listing, dan skor valuasi.
 
 ### Proteksi modal (risk)
 - Modal per mata uang atau total IDR dengan kurs harian; batas loss per trade, jumlah posisi, eksposur sektor & pasar.
@@ -92,7 +94,7 @@ flowchart LR
 | Data & indikator | pandas, NumPy, PyArrow (cache Parquet) |
 | Kalender bursa | exchange_calendars (XNYS, XIDX) |
 | Database | MySQL 8 / MariaDB 10.11 via SQLAlchemy 2 & Alembic |
-| Sumber data | yfinance, Nasdaq Trader, SEC EDGAR, RSS (feedparser) |
+| Sumber data | yfinance, FRED (Federal Reserve Bank of St. Louis), Nasdaq Trader, SEC EDGAR, RSS (feedparser) |
 | Chart | TradingView Lightweight Charts 5.3 (Apache-2.0, di-host sendiri) |
 | CLI | Typer |
 | Deploy | cPanel Setup Python App (Passenger / LiteSpeed) atau Docker Compose |

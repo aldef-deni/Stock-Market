@@ -188,6 +188,33 @@
   </section>
 </div>
 
+{% if valuation %}{% set v = valuation %}
+<h2>Valuasi</h2>
+<section class="card">
+  <div class="setup-head">
+    <div class="ring" style="--p:{{ (v.score or 0) | round(0) }}"><span>{{ (v.score | round(0) | int) if v.score is not none else "–" }}</span></div>
+    <div><div style="font-weight:700">Skor valuasi {% if v.score is none %}<span class="b b-HOLD">data tidak tersedia</span>{% endif %}</div>
+      <div class="muted" style="font-size:.82rem">Aturan fundamental (config/valuation.yaml). Data kosong dicatat tetapi tidak dihitung.
+        {% if v.sector_median_pe %}Median P/E sektor {{ v.sector_median_pe | num(1) }} dari {{ v.peers }} peer.{% else %}Peer sektor tersimpan: {{ v.peers }}.{% endif %}</div>
+      <div class="muted" style="font-size:.78rem">Sumber {{ v.source.provider if v.source else "-" }} (tidak resmi){% if v.source and v.source.as_of %} · diambil {{ v.source.as_of | wib }}{% endif %}</div></div>
+  </div>
+  {% set x = v.values %}
+  <div class="tiles" style="margin:.4rem 0">
+    <div class="tile"><div class="k">P/E (trailing)</div><div class="v">{{ x.pe | num(2) }}</div></div>
+    <div class="tile"><div class="k">P/E (forward)</div><div class="v">{{ x.forward_pe | num(2) }}</div></div>
+    <div class="tile"><div class="k">Price/Book</div><div class="v">{{ x.pb | num(2) }}</div></div>
+    <div class="tile"><div class="k">Price/Sales</div><div class="v">{{ x.ps | num(2) }}</div></div>
+    <div class="tile"><div class="k">ROE</div><div class="v">{{ ((x.roe * 100) if x.roe is not none else none) | pct(1) }}</div></div>
+    <div class="tile"><div class="k">Debt/Equity</div><div class="v">{{ x.debt_to_equity | num(1) }}</div></div>
+    <div class="tile"><div class="k">Profit margin</div><div class="v">{{ ((x.profit_margin * 100) if x.profit_margin is not none else none) | pct(1) }}</div></div>
+    <div class="tile"><div class="k">Kapitalisasi pasar</div><div class="v">{{ x.market_cap | compact }}</div></div>
+  </div>
+  <details><summary class="muted" style="cursor:pointer;font-size:.85rem">Lihat aturan valuasi</summary>
+  <ul class="rules">{% for r in v.rules %}<li><span class="{{ 'y' if r.passed else ('n' if r.value is not none else '') }}">{{ "✓" if r.passed else ("✗" if r.value is not none else "–") }}</span><span><code>{{ r.rule }}</code> <span class="muted">{{ r.message }}</span></span><span>{{ rv(r) }}</span></li>{% endfor %}</ul>
+  </details>
+</section>
+{% endif %}
+
 <h2>Evaluasi setup</h2>
 {% if new_listing %}
 <div class="msg">

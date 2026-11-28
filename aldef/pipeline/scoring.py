@@ -6,18 +6,24 @@ from aldef.core.config import ScoringConfig
 from aldef.core.models import Action, RuleResult, Scores
 from aldef.core.rules import check, flag
 
-MODULES = ("market", "trading", "news", "portfolio")
+MODULES = ("market", "trading", "news", "portfolio", "valuation")
+NEUTRAL = 50.0  # skor modul tanpa data (dipakai hanya bila modul itu diberi bobot)
 
 
-def total_score(scores: dict[str, float], cfg: ScoringConfig) -> float:
+def total_score(scores: dict[str, float | None], cfg: ScoringConfig) -> float:
     w = cfg.weights.model_dump()
     denom = sum(w[m] for m in MODULES)
-    return round(sum(w[m] * float(scores.get(m, 0.0)) for m in MODULES) / denom, 2)
+    total = 0.0
+    for m in MODULES:
+        v = scores.get(m, 0.0)
+        total += w[m] * float(NEUTRAL if v is None else v)
+    return round(total / denom, 2)
 
 
-def build_scores(market: float, trading: float, news: float, portfolio: float, cfg: ScoringConfig) -> Scores:
-    s = {"market": market, "trading": trading, "news": news, "portfolio": portfolio}
-    return Scores(**{k: round(v, 2) for k, v in s.items()}, total=total_score(s, cfg))
+def build_scores(market: float, trading: float, news: float, portfolio: float, cfg: ScoringConfig,
+                 valuation: float | None = None) -> Scores:
+    s = {"market": market, "trading": trading, "news": news, "portfolio": portfolio, "valuation": valuation}
+    return Scores(**{k: (None if v is None else round(v, 2)) for k, v in s.items()}, total=total_score(s, cfg))
 
 
 def entry_action(triggered: bool, trading_score: float, total: float, cfg: ScoringConfig,

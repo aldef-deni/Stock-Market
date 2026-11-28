@@ -86,7 +86,7 @@ def test_full_run_creates_pending_buy(make_svc, engine, tmp_path):
     assert r.max_loss_idr == pytest.approx(r.max_loss * 16_000)
     assert r.data_freshness.as_of == datetime(2026, 11, 30, 21, 0, tzinfo=UTC)
     assert any(s.provider == "fake" for s in r.sources) and any(s.provider == "fakefx" for s in r.sources)
-    assert all(x.rule.split(".")[0] in {"trading", "market", "news", "portfolio", "scoring"}
+    assert all(x.rule.split(".")[0] in {"trading", "market", "news", "portfolio", "scoring", "valuation"}
                for x in r.rules_passed + r.rules_failed)
     # FLAT tidak menghasilkan rekomendasi
     assert rec_of(run, "FLAT").recommendation is None
@@ -190,7 +190,7 @@ def test_stored_recommendation_matches_spec_format(make_svc, engine):
                       "stop_loss", "target", "quantity", "unit", "max_loss", "max_loss_idr", "reward_risk",
                       "scores", "rules_passed", "rules_failed", "risk_verdict", "risk_reasons",
                       "data_freshness", "sources", "status"}
-    assert set(r["scores"]) == {"market", "trading", "news", "portfolio", "total"}
+    assert set(r["scores"]) == {"market", "trading", "news", "portfolio", "valuation", "total"}
     row = repo.get_recommendation(engine, rec_of(run, "BRKO").stored_id)
     assert row["rules_passed"] and row["data_freshness"]["provider"] == "fake"
 

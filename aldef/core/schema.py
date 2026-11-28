@@ -323,6 +323,18 @@ backtest_runs = sa.Table(
     **MYSQL_OPTS,
 )
 
+fundamentals = sa.Table(
+    "fundamentals", metadata,
+    sa.Column("ticker", sa.String(20), primary_key=True),
+    sa.Column("market", sa.String(10), nullable=False),
+    sa.Column("sector", sa.String(100), nullable=True),
+    sa.Column("provider", sa.String(30), nullable=False),
+    sa.Column("fetched_at", UTCDateTime(), nullable=False),
+    sa.Column("data", sa.JSON(), nullable=False),
+    sa.Index("ix_fundamentals_market_sector", "market", "sector"),
+    **MYSQL_OPTS,
+)
+
 events = sa.Table(
     "events", metadata,
     sa.Column("id", BigId, primary_key=True, autoincrement=True),

@@ -43,7 +43,7 @@
 
 - ID: `{{ x.id }}`{% if not x.created and run.job != "analyze" %} (sudah ada dari run sebelumnya untuk sesi data yang sama){% endif %}
 
-- Skor: market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }} · news {{ r.scores.news | num(1) }} · portfolio {{ r.scores.portfolio | num(1) }} · **total {{ r.scores.total | num(1) }}**
+- Skor: market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }} · news {{ r.scores.news | num(1) }} · portfolio {{ r.scores.portfolio | num(1) }} · valuasi {{ r.scores.valuation | num(1) }} · **total {{ r.scores.total | num(1) }}**
 - Data harga: {{ r.data_freshness.provider }} · {{ wib(r.data_freshness.as_of) }} · status `{{ r.data_freshness.status.value }}`
 {% if x.risk_failed %}
 - **Risk BLOCK karena:**
@@ -113,10 +113,10 @@ _Kalender IPO tidak tersedia: {{ run.ipo_error }}_
 
 {% endif %}
 {% if run.ipos %}
-| Ticker | Perusahaan | Listing | Harga penawaran | Ret H1 % | Ret H5 % | Ret H20 % | Avg volume | Catatan |
-|---|---|---|---|---|---|---|---|---|
+| Ticker | Perusahaan | Listing | Harga penawaran | Ret H1 % | Ret H5 % | Ret H20 % | Avg volume | P/S | Mkt cap | Skor valuasi | Catatan |
+|---|---|---|---|---|---|---|---|---|---|---|---|
 {% for s in run.ipos %}
-| {{ s.record.ticker }} | {{ s.record.company or "-" }} | {{ s.record.listing_date or "-" }} | {{ s.record.offer_price | money(currency) }} | {{ s.ret_d1 | num(2) }} | {{ s.ret_d5 | num(2) }} | {{ s.ret_d20 | num(2) }} | {{ s.avg_volume | num(0) }} | {{ s.note or s.record.status }} |
+| {{ s.record.ticker }} | {{ s.record.company or "-" }} | {{ s.record.listing_date or "-" }} | {{ s.record.offer_price | money(currency) }} | {{ s.ret_d1 | num(2) }} | {{ s.ret_d5 | num(2) }} | {{ s.ret_d20 | num(2) }} | {{ s.avg_volume | num(0) }} | {{ (s.valuation.ps if s.valuation else None) | num(2) }} | {{ (s.valuation.market_cap if s.valuation else None) | num(0) }} | {{ (s.valuation.score if s.valuation else None) | num(0) }} | {{ s.note or s.record.status }} |
 {% endfor %}
 Sumber: {{ run.ipos[0].record.source }}{% if run.ipos[0].record.url %} ({{ run.ipos[0].record.url }}){% endif %}
 

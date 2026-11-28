@@ -207,6 +207,10 @@ def page_context(svc, ticker: str, market: str) -> dict:
         paper_rows = repo.fetch_all(svc.engine, sa.select(p).where(p.c.ticker == ticker).order_by(p.c.entry_at.desc()))
         bt = backtest_for_ticker(svc.engine, ticker, market, cfg.evaluation.backtest.risk_per_trade_pct)
 
+    try:
+        val = svc.valuation(ticker, market)
+    except Exception:  # valuasi bersifat informasi; jangan gagalkan halaman
+        val = None
     ipo = None
     if svc.engine is not None:
         ip = schema.ipos
@@ -217,6 +221,7 @@ def page_context(svc, ticker: str, market: str) -> dict:
 
     return {"ticker": ticker, "market": market, "currency": ccy, "name": name, "sector": sector,
             "sessions": len(hist) if hist is not None else 0, "first_session": first_session, "ipo": ipo,
+            "valuation": val,
             "new_listing": hist is not None and 0 < len(hist) < 60,
             "sector_source": sector_src, "bars": bars, "summary": summary, "setups": setups, "regime": regime,
             "news": news, "recs": recs, "paper": paper_rows, "backtests": bt,

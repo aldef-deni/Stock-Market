@@ -135,7 +135,8 @@ def format_recommendation(r: dict, tz: str = "Asia/Jakarta") -> str:
         + (f" ({money(r.get('max_loss_idr'), 'IDR')})" if r.get("max_loss_idr") and ccy != "IDR" else "")
         + (f" · R:R {r['reward_risk']:.2f}" if r.get("reward_risk") else ""),
         f"Skor total <b>{sc.get('total', 0):.1f}</b> (market {sc.get('market', 0):.0f}, "
-        f"trading {sc.get('trading', 0):.0f}, news {sc.get('news', 0):.0f}, portfolio {sc.get('portfolio', 0):.0f})",
+        f"trading {sc.get('trading', 0):.0f}, news {sc.get('news', 0):.0f}, portfolio {sc.get('portfolio', 0):.0f}"
+        + (f", valuasi {sc['valuation']:.0f}" if sc.get("valuation") is not None else "") + ")",
         f"Risk: <b>{_e(r['risk_verdict'])}</b>"
         + (" — " + ", ".join(_e(x["rule"].removeprefix("risk.")) for x in failed[:6]) if failed else ""),
         f"Data: {_e(df.get('provider', '-'))} · {as_of_txt} · {_e(df.get('status', '-'))}",

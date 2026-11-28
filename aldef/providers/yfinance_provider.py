@@ -69,6 +69,29 @@ class YFinanceProvider(PriceProvider, FxProvider):
             provider=self.name, fetched_at=utcnow(),
         )
 
+    FUNDAMENTAL_FIELDS = {
+        "pe": "trailingPE", "forward_pe": "forwardPE", "pb": "priceToBook",
+        "ps": "priceToSalesTrailing12Months", "market_cap": "marketCap", "roe": "returnOnEquity",
+        "debt_to_equity": "debtToEquity", "profit_margin": "profitMargins", "dividend_yield": "dividendYield",
+        "sector": "sector", "industry": "industry", "currency": "currency",
+    }
+
+    def fundamentals(self, ticker: str) -> dict:
+        """Ringkasan fundamental dari Ticker.info. Field yang tidak ada → None (tidak ditebak)."""
+        self._throttle.wait()
+        try:
+            info = self._yf.Ticker(ticker).info or {}
+        except Exception as exc:
+            raise ProviderError(f"yfinance info gagal untuk {ticker}: {exc.__class__.__name__}") from None
+        out = {}
+        for k, src in self.FUNDAMENTAL_FIELDS.items():
+            v = info.get(src)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                v = None if v != v else float(v)  # NaN → None
+            out[k] = v
+        out["provider"] = self.name
+        return out
+
     def corporate_events(self, ticker: str) -> list[CorporateEvent]:
         """Jadwal earnings & dividen dari `Ticker.calendar`. Kosong jika tidak tersedia."""
         self._throttle.wait()

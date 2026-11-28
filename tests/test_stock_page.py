@@ -167,3 +167,20 @@ def test_new_listing_explained(make_svc_factory, dash_env):
     html = c.get("/saham/NEWC").text
     assert "baru listing" in html and "Butuh minimal" in html and "51 sesi" in html and "201 sesi" in html
     assert "[belum bisa dihitung]" in html and "[data missing/stale]" not in html
+
+
+def test_valuation_card(make_svc_factory, dash_env):
+    from tests.test_pipeline import frames
+    s = make_svc_factory(NOW, frames=frames())
+    s.fundamentals_fn = lambda t, m: {"pe": 12.5, "forward_pe": 11.0, "pb": 2.1, "ps": 3.3, "market_cap": 5e9,
+                                      "roe": 0.15, "debt_to_equity": 80.0, "profit_margin": 0.2,
+                                      "sector": "Technology", "provider": "fake"}
+    cache = s.cfg.data_dir / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "symbols_NASDAQ.csv").write_text("ticker,name,exchange,is_etf\nBRKO,Breakout Corp,NASDAQ,False\n", encoding="utf-8")
+    (cache / "symbols_NYSE.csv").write_text("ticker,name,exchange,is_etf\n", encoding="utf-8")
+    c = TestClient(create_app(s.cfg, s.engine, https_only=False, services=s))
+    login(c)
+    html = c.get("/saham/BRKO").text
+    assert "<h2>Valuasi</h2>" in html and "Skor valuasi" in html and "val_pe_max" in html
+    assert "12.50" in html and "5.00 M" in html          # P/E dan kapitalisasi pasar ringkas

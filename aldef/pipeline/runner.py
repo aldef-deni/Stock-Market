@@ -110,6 +110,32 @@ class Services:
             self.events.log("corporate_events_error", "WARNING", ticker=ticker, error=str(exc))
             return []
 
+    def fundamentals(self, ticker: str, market: str) -> tuple[dict | None, datetime | None]:
+        """(data fundamental, waktu ambil). Cache DB `cache_days`; gagal → cache lama atau None."""
+        if self.fundamentals_fn is not None:
+            return self.fundamentals_fn(ticker, market), self.now_fn()
+        if not self.cfg.valuation.enabled:
+            return None, None
+        row = repo.get_fundamentals(self.engine, ticker)
+        now = self.now_fn()
+        if row and row["fetched_at"] > now - timedelta(days=self.cfg.valuation.cache_days):
+            return row["data"], row["fetched_at"]
+        try:
+            data = self.md.prices.fundamentals(ticker)
+        except Exception as exc:
+            self.events.log("fundamentals_error", "WARNING", ticker=ticker, error=str(exc)[:200])
+            return (row["data"], row["fetched_at"]) if row else (None, None)
+        repo.save_fundamentals(self.engine, ticker=ticker, market=market, data=data, fetched_at=now)
+        return data, now
+
+    def valuation(self, ticker: str, market: str):
+        from aldef.modules import valuation as val_mod
+
+        data, at = self.fundamentals(ticker, market)
+        ccy = self.cfg.settings.markets[market].currency
+        peers = repo.sector_pes(self.engine, market, (data or {}).get("sector"), ticker) if data else []
+        return val_mod.assess(data, ccy, self.cfg.valuation, peer_pes=peers, fetched_at=at)
+
     def ipo_records(self, market: str) -> list:
         if self.ipo_records_fn is not None:
             return self.ipo_records_fn(market)
@@ -134,6 +160,7 @@ class TickerResult:
     sector: str | None = None
     portfolio_score: float | None = None
     exit: pf_mod.ExitSignal | None = None
+    valuation: object | None = None             # modules.valuation.ValuationAssessment
     risk: risk_mod.RiskResult | None = None
     recommendation: Recommendation | None = None
     stored_id: str | None = None
@@ -250,7 +277,11 @@ def analyze_ticker(svc: Services, ticker: str, market: str, *, regime: market_mo
         return res
     pscore, prules = pf_mod.candidate_score(ticker, sector, ccy, snapshot, cfg.risk, cfg.portfolio)
     res.portfolio_score = pscore
-    scores = scoring.build_scores(market_score, best.score, res.news.score, pscore, cfg.scoring)
+    val = svc.valuation(ticker, market)
+    res.valuation = val
+    if val.source is not None and val.score is not None:
+        sources.append(val.source)
+    scores = scoring.build_scores(market_score, best.score, res.news.score, pscore, cfg.scoring, valuation=val.score)
     action, score_rules = scoring.entry_action(best.triggered, best.score, scores.total, cfg.scoring,
                                                cfg.setups.watch_min_score)
     svc.events.log("ticker_scored", run_id=run_id, ticker=ticker, setup=best.setup, triggered=best.triggered,
@@ -268,6 +299,7 @@ def analyze_ticker(svc: Services, ticker: str, market: str, *, regime: market_mo
     res.risk = rr
     all_rules = (_prefixed("trading", best.rules) + _prefixed("market", regime.rules)
                  + _prefixed("news", res.news.rules) + _prefixed("portfolio", prules)
+                 + _prefixed("valuation", val.rules)
                  + _prefixed("scoring", score_rules))
     rec = Recommendation(
         id=new_rec_id(market, ticker, now), created_at=now, market=market, ticker=ticker, currency=ccy,
@@ -355,6 +387,15 @@ def run_market(svc: Services, market: str, job: str, *, tickers: list[str] | Non
                     return svc.md.daily(t, market, cal, run_id=run.run_id).df
 
                 run.ipos = ipo_mod.analyze(recs, fetch, now.date())
+                for st in run.ipos:  # valuasi IPO yang sudah listing (informasi; tanpa analisa prospektus)
+                    if st.sessions:
+                        try:
+                            v = svc.valuation(st.record.ticker, market)
+                            st.valuation = {"score": v.score, "pe": v.values.get("pe"), "ps": v.values.get("ps"),
+                                            "market_cap": v.values.get("market_cap"),
+                                            "profitable": (v.values.get("profit_margin") or 0) > 0}
+                        except Exception:
+                            st.valuation = None
                 ipo_mod.save_stats(svc.engine, run.ipos)
             except Exception as exc:
                 run.ipo_error = str(exc)
