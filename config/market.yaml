@@ -38,3 +38,22 @@ usdidr:
 thresholds:
   risk_on_min_score: 65             # skor >= 65 → RISK_ON
   risk_off_max_score: 40            # skor <= 40 → RISK_OFF, di antaranya NEUTRAL
+
+# Data makro (Fase 4). Aturan makro ikut menentukan regime; aturan yang datanya kosong/basi
+# DICATAT tetapi TIDAK dihitung dalam skor regime (tidak ditebak, tidak menurunkan skor).
+macro:
+  enabled: true
+  stale_days: 75                 # data bulanan lebih tua dari ini dianggap stale
+  us:                            # FRED (St. Louis Fed), CSV publik tanpa API key
+    fed_funds: FEDFUNDS          # suku bunga acuan The Fed (%)
+    cpi: CPIAUCSL                # indeks harga konsumen → dihitung inflasi tahunan
+    unemployment: UNRATE         # tingkat pengangguran (%)
+    lookback_months: 6
+    max_rate_rise_bps: 25        # Fed naik > 25 bps dalam 6 bulan → kebijakan mengetat
+    max_cpi_yoy: 4.0             # inflasi tahunan > 4% → tekanan suku bunga
+    sahm_threshold: 0.5          # aturan Sahm: rata² 3 bln pengangguran naik ≥ 0,5 poin dari titik terendah 12 bln
+  id:                            # Indonesia: isi manual dari bi.go.id (tidak di-scrape)
+    manual_file: data/macro_id.csv   # kolom: date (YYYY-MM-01), bi_rate (%), inflation_yoy (%)
+    lookback_months: 6
+    max_rate_rise_bps: 25
+    inflation_band: [1.5, 3.5]   # sasaran inflasi BI 2,5% ± 1%. CEK ULANG ke target BI terbaru.

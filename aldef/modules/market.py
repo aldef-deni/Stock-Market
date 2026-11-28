@@ -82,6 +82,7 @@ def assess_regime(
     cfg: MarketConfig,
     bars: dict[str, Bars],
     usdidr_hist: tuple[pd.Series, DataPoint] | None = None,
+    macro: tuple[list[RuleResult], dict, list[Source]] | None = None,
 ) -> MarketRegime:
     """Fungsi murni: data masuk → regime + daftar aturan. `bars` berisi indeks, VIX, TNX."""
     mdef = cfg.markets[market]
@@ -144,8 +145,16 @@ def assess_regime(
         rules.append(check("usdidr_rise_limited", change_pct, "<=", cfg.usdidr.max_rise_pct,
                            message=f"pelemahan rupiah {cfg.usdidr.lookback} bar (%)", source=src, as_of=as_of))
 
-    passed = sum(r.passed for r in rules)
-    score = round(100.0 * passed / len(rules), 2) if rules else 0.0
+    if macro is not None:  # aturan makro (FRED / BI) — tanpa data: dicatat, tidak dihitung
+        m_rules, m_values, m_sources = macro
+        rules.extend(m_rules)
+        values.update({f"macro.{k}": v for k, v in m_values.items()})
+        sources.extend(m_sources)
+    from aldef.modules.macro import is_unscored
+
+    scored = [r for r in rules if not is_unscored(r)]
+    passed = sum(r.passed for r in scored)
+    score = round(100.0 * passed / len(scored), 2) if scored else 0.0
     pb = bars.get(primary)
     as_of = min(as_ofs) if as_ofs else None
 
@@ -179,7 +188,7 @@ def symbol_calendar_market(symbol: str) -> str:
     return "IDX" if symbol in ("^JKSE",) or symbol.endswith(".JK") else "NYSE"
 
 
-def gather_and_assess(market: str, app_cfg, md, *, run_id: str | None = None) -> MarketRegime:
+def gather_and_assess(market: str, app_cfg, md, *, run_id: str | None = None, macro_fn=None) -> MarketRegime:
     """Ambil data yang dibutuhkan lewat MarketData lalu nilai regime."""
     from aldef.core.calendars import for_market
 
@@ -189,4 +198,10 @@ def gather_and_assess(market: str, app_cfg, md, *, run_id: str | None = None) ->
         cal_market = symbol_calendar_market(sym)
         bars[sym] = md.daily(sym, cal_market, for_market(cal_market, app_cfg.settings), run_id=run_id)
     fx = md.fx_history("USDIDR", days=60, run_id=run_id) if mcfg.markets[market].use_usdidr else None
-    return assess_regime(market, mcfg, bars, fx)
+    if macro_fn is None:
+        from aldef.modules import macro as macro_mod
+
+        macro_data = macro_mod.fetch(app_cfg, market, md.now().date())
+    else:
+        macro_data = macro_fn(market)
+    return assess_regime(market, mcfg, bars, fx, macro_data)

@@ -53,6 +53,8 @@ class Services:
     sector_fn: Callable[[str, str], tuple[str | None, str | None]] | None = None
     corporate_events_fn: Callable[[str], list[CorporateEvent]] | None = None
     ipo_records_fn: Callable[[str], list] | None = None
+    macro_fn: Callable[[str], object] | None = None          # None = FRED / CSV BI sungguhan
+    fundamentals_fn: Callable[[str, str], dict | None] | None = None   # None = provider sungguhan
     now_fn: Callable[[], datetime] = utcnow
 
     def __post_init__(self):
@@ -313,7 +315,7 @@ def run_market(svc: Services, market: str, job: str, *, tickers: list[str] | Non
     svc.events.log("run_started", run_id=run.run_id, market=market, job=job, config_hash=cfg.config_hash)
     status, error = "ok", None
     try:
-        run.regime = market_mod.gather_and_assess(market, cfg, svc.md, run_id=run.run_id)
+        run.regime = market_mod.gather_and_assess(market, cfg, svc.md, run_id=run.run_id, macro_fn=svc.macro_fn)
         repo.save_regime(svc.engine, run_id=run.run_id, regime=run.regime, created_at=now)
         svc.events.log("regime", run_id=run.run_id, market=market, regime=run.regime.regime.value,
                        score=run.regime.score, reason=run.regime.reason)

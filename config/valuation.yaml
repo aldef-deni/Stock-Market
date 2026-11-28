@@ -1,0 +1,14 @@
+# Modul valuasi (fundamental) — rule-based. Data: yfinance (tidak resmi; angka bisa telat/salah).
+# Skor = % aturan lulus di antara aturan yang datanya tersedia (data kosong dicatat, tidak dihitung).
+
+enabled: true
+cache_days: 7                    # data fundamental diambil ulang tiap 7 hari
+max_pe: 40                       # P/E (trailing) maksimum
+pe_vs_sector_mult: 1.5           # P/E ≤ 1,5 × median P/E sektor (bila peer cukup)
+min_sector_peers: 3              # jumlah peer minimum di sektor yang sama untuk perbandingan
+max_pb: 6                        # Price to Book maksimum
+min_roe: 0.08                    # Return on Equity minimum (8%)
+max_debt_to_equity: 200          # Debt/Equity maksimum (dalam %, format yfinance)
+min_market_cap:                  # kapitalisasi pasar minimum
+  USD: 300000000                 # USD 300 juta
+  IDR: 1000000000000             # IDR 1 triliun

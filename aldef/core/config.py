@@ -274,6 +274,30 @@ class RegimeThresholds(Strict):
     risk_off_max_score: float = Field(40, ge=0, le=100)
 
 
+class MacroUS(Strict):
+    fed_funds: str = "FEDFUNDS"
+    cpi: str = "CPIAUCSL"
+    unemployment: str = "UNRATE"
+    lookback_months: int = Field(6, ge=1)
+    max_rate_rise_bps: float = 25
+    max_cpi_yoy: float = 4.0
+    sahm_threshold: float = 0.5
+
+
+class MacroID(Strict):
+    manual_file: str = "data/macro_id.csv"
+    lookback_months: int = Field(6, ge=1)
+    max_rate_rise_bps: float = 25
+    inflation_band: tuple[float, float] = (1.5, 3.5)
+
+
+class MacroDef(Strict):
+    enabled: bool = True
+    stale_days: int = Field(75, ge=1)
+    us: MacroUS = MacroUS()
+    id: MacroID = MacroID()
+
+
 class MarketConfig(Strict):
     ma_fast: int = Field(50, ge=2)
     ma_slow: int = Field(200, ge=5)
@@ -282,6 +306,7 @@ class MarketConfig(Strict):
     us10y: Us10yDef = Us10yDef()
     usdidr: UsdIdrDef = UsdIdrDef()
     thresholds: RegimeThresholds = RegimeThresholds()
+    macro: MacroDef = MacroDef()
 
 
 # --- risk.yaml ---------------------------------------------------------------
@@ -429,8 +454,9 @@ class ScoreWeights(Strict):
     trading: float = Field(ge=0)
     news: float = Field(ge=0)
     portfolio: float = Field(ge=0)
+    valuation: float = Field(0.0, ge=0)   # modul valuasi; default 0 = informasi saja
 
-    @field_validator("portfolio")
+    @field_validator("valuation")
     @classmethod
     def _nonzero(cls, v, info):
         if v + sum(info.data.values()) <= 0:
@@ -477,6 +503,24 @@ class EvaluationConfig(Strict):
     paper: PaperDef = PaperDef()
 
 
+# --- valuation.yaml ----------------------------------------------------------
+class MinMarketCap(Strict):
+    USD: float = Field(0, ge=0)
+    IDR: float = Field(0, ge=0)
+
+
+class ValuationConfig(Strict):
+    enabled: bool = True
+    cache_days: int = Field(7, ge=1)
+    max_pe: float = Field(40, gt=0)
+    pe_vs_sector_mult: float = Field(1.5, gt=0)
+    min_sector_peers: int = Field(3, ge=1)
+    max_pb: float = Field(6, gt=0)
+    min_roe: float = 0.08
+    max_debt_to_equity: float = Field(200, gt=0)
+    min_market_cap: MinMarketCap = MinMarketCap()
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -489,6 +533,7 @@ class AppConfig(Strict):
     portfolio: PortfolioConfig
     scoring: ScoringConfig
     evaluation: EvaluationConfig
+    valuation: ValuationConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -528,7 +573,7 @@ def _read_yaml(path: Path) -> dict:
 
 
 CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml", "news.yaml",
-                "portfolio.yaml", "scoring.yaml", "evaluation.yaml")
+                "portfolio.yaml", "scoring.yaml", "evaluation.yaml", "valuation.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -551,6 +596,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         portfolio=PortfolioConfig.model_validate(raw["portfolio.yaml"]),
         scoring=ScoringConfig.model_validate(raw["scoring.yaml"]),
         evaluation=EvaluationConfig.model_validate(raw["evaluation.yaml"]),
+        valuation=ValuationConfig.model_validate(raw["valuation.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
     validate_cross(cfg)

@@ -75,7 +75,8 @@ def make_svc_factory(cfg, engine, tmp_path):
                         events=events, now_fn=lambda: now)
         return Services(cfg=app, md=md, events=events, engine=engine, news_providers=lambda m: [],
                         sector_fn=lambda t, m: ("Technology", "test"), corporate_events_fn=lambda t: [],
-                        ipo_records_fn=lambda m: [], now_fn=lambda: now)
+                        ipo_records_fn=lambda m: [], macro_fn=lambda m: None,
+                        fundamentals_fn=lambda t, m: None, now_fn=lambda: now)
     return _make
 
 

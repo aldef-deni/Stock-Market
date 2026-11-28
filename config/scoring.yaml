@@ -10,3 +10,7 @@ weights:
 thresholds:
   buy_min_total: 65        # setup triggered DAN total >= 65 → BUY
   watch_min_total: 55      # selain itu, WATCH jika total >= 55 DAN skor trading >= watch_min_score (setups.yaml)
+
+# Bobot modul valuasi (fundamental). Default 0: valuasi ditampilkan & dicatat di setiap
+# rekomendasi tetapi belum memengaruhi skor total. Naikkan (mis. 0.10) setelah dievaluasi.
+#   (tambahkan di bawah `weights:` →  valuation: 0.10)
