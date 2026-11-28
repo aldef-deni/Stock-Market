@@ -1,0 +1,24 @@
+{# Kartu Makroekonomi — dibaca dari aturan macro_* pada regime terakhir (tanpa request baru ke FRED). #}
+{% set MACRO_LABELS = {
+  "macro_fed_not_hiking": ("The Fed tidak menaikkan suku bunga", "perubahan Fed Funds", "bps"),
+  "macro_cpi_yoy_max": ("Inflasi AS terkendali", "CPI tahunan", "%"),
+  "macro_no_sahm_recession": ("Tidak ada sinyal resesi (aturan Sahm)", "selisih pengangguran", "poin"),
+  "macro_bi_not_hiking": ("BI tidak menaikkan suku bunga", "perubahan BI Rate", "bps"),
+  "macro_inflation_in_band": ("Inflasi Indonesia dalam sasaran BI", "inflasi tahunan", "%"),
+} %}
+
+{% macro macro_rules(regime) %}
+{% set ns = namespace(rows=[]) %}
+{% for r in ((regime.rules or []) if regime else []) %}{% if r.rule.startswith("macro_") %}{% set ns.rows = ns.rows + [r] %}{% endif %}{% endfor %}
+{% set rows = ns.rows %}
+{% if rows %}
+<ul class="rules">
+{% for r in rows %}{% set lab = MACRO_LABELS.get(r.rule, (r.rule, r.message, "")) %}
+  <li><span class="{{ 'y' if r.passed else ('n' if r.value is not none else '') }}">{{ "✓" if r.passed else ("✗" if r.value is not none else "–") }}</span>
+    <span><strong>{{ lab[0] }}</strong><br><span class="muted" style="font-size:.82rem">{% if r.value is not none %}{{ lab[1] }}{% else %}{{ r.message | replace(" [data missing/stale]", "") }}{% endif %}</span></span>
+    <span>{% if r.value is not none %}{{ r.value | smart }} {{ lab[2] }}{% if r.op %} <span class="muted">{{ r.op }} {{ r.threshold | smart }}</span>{% endif %}{% else %}<span class="muted">belum ada data</span>{% endif %}</span></li>
+{% endfor %}
+</ul>
+{% elif regime %}<p class="muted" style="font-size:.85rem">Belum ada data makro pada run terakhir. Jalankan ulang analisa pasar setelah versi terbaru ter-deploy.</p>
+{% else %}<p class="muted" style="font-size:.85rem">Belum ada run untuk pasar ini.</p>{% endif %}
+{% endmacro %}

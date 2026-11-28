@@ -234,3 +234,27 @@ def test_mobile_markup(world):
     assert 'class="mlist"' in html and 'class="mcard"' in html and 'class="stack mhide"' in html
     assert 'class="grid kpis"' in c.get("/").text
     assert c.get("/static/js/ui.js").status_code == 200
+
+
+def test_macro_card_on_overview(world):
+    """Kartu Makroekonomi membaca aturan macro_* dari regime terakhir (tanpa fetch baru)."""
+    from aldef.core import schema
+    svc, _, c, _ = world
+    assert "Belum ada data makro" in (login(c) and c.get("/")).text  # run fixture tanpa data makro
+    rules = [
+        {"rule": "macro_fed_not_hiking", "passed": True, "value": 24.0, "op": "<=", "threshold": 50.0, "message": "x"},
+        {"rule": "macro_cpi_yoy_max", "passed": False, "value": 4.08, "op": "<=", "threshold": 3.5, "message": "x"},
+        {"rule": "macro_no_sahm_recession", "passed": False, "value": None, "op": "<", "threshold": 0.5,
+         "message": "data pengangguran kosong [data missing/stale]"},
+        {"rule": "index_above_ma200", "passed": True, "value": 1.0, "op": ">", "threshold": 0.0, "message": "x"},
+    ]
+    later = datetime(2026, 12, 1, 1, 0, tzinfo=UTC)
+    with svc.engine.begin() as conn:
+        conn.execute(schema.market_regimes.insert().values(
+            run_id=None, market="NASDAQ", as_of=later, regime="NEUTRAL", score=50.0, rules=rules, sources=[],
+            created_at=later))
+    home = c.get("/").text
+    assert "<h2>Makroekonomi</h2>" in home
+    assert "The Fed tidak menaikkan suku bunga" in home and "Inflasi AS terkendali" in home
+    assert "belum ada data" in home and "[data missing/stale]" not in home
+    assert "index_above_ma200" not in home.split("<h2>Makroekonomi</h2>")[1].split("<h2>")[0]

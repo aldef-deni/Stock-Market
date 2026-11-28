@@ -1,4 +1,5 @@
 {% extends "base.html.j2" %}
+{% from "_macro.html.j2" import macro_rules %}
 {% macro rv(x) %}{{ x.value | smart }}{% if x.op and x.op != "is" %} <span class="muted">{{ x.op }} {{ x.threshold | smart }}</span>{% endif %}{% endmacro %}
 {% set s = summary %}
 {% block title %}{{ ticker }}{% if name %} · {{ name }}{% endif %} — Aldef Market{% endblock %}
@@ -184,6 +185,7 @@
     {% if regime %}<p><span class="b b-{{ regime.regime }}">{{ regime.regime }}</span> skor {{ regime.score | num(1) }} · {{ regime.created_at | wib }}
       <br><span class="muted" style="font-size:.85rem">Rekomendasi BUY diblokir otomatis saat RISK_OFF/UNKNOWN (config/risk.yaml).</span></p>
     {% else %}<p class="muted">Belum ada run untuk pasar ini.</p>{% endif %}
+    {% if regime %}<h3>Makroekonomi</h3>{{ macro_rules(regime) }}{% endif %}
     <p class="muted" style="font-size:.85rem">Sektor: {{ sector or "tidak diketahui" }}{% if sector_source %} (sumber {{ sector_source }}){% endif %}</p>
   </section>
 </div>

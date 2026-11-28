@@ -1,5 +1,6 @@
 {% extends "base.html.j2" %}
 {% from "_rec_cards.html.j2" import rec_cards %}
+{% from "_macro.html.j2" import macro_rules %}
 {% block content %}
 <h1>Ringkasan</h1>
 <div class="grid kpis">
@@ -15,6 +16,16 @@
     <div class="muted">{% for s in statuses %}{{ s }} {{ counts.get(s, 0) }}{{ " · " if not loop.last }}{% endfor %}</div>
   </div>
 </div>
+
+<h2>Makroekonomi</h2>
+<div class="grid">
+  {% for m in markets %}{% set r = (regimes | selectattr("market", "equalto", m) | first) %}
+  <div class="card"><div style="font-weight:700">{{ m }} <span class="muted" style="font-weight:400;font-size:.82rem">· {{ "FRED (AS)" if m != "IDX" else "BI Rate & inflasi (data/macro_id.csv)" }}</span></div>
+    {{ macro_rules(r) }}
+  </div>
+  {% endfor %}
+</div>
+<p class="muted" style="font-size:.8rem">Aturan makro ikut menentukan skor regime. Data kosong ditandai “–” dan tidak dihitung. Ambang di config/market.yaml.</p>
 
 <h2>Menunggu keputusan</h2>
 <div class="card wrap">

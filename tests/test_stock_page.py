@@ -184,3 +184,15 @@ def test_valuation_card(make_svc_factory, dash_env):
     html = c.get("/saham/BRKO").text
     assert "<h2>Valuasi</h2>" in html and "Skor valuasi" in html and "val_pe_max" in html
     assert "12.50" in html and "5.00 M" in html          # P/E dan kapitalisasi pasar ringkas
+
+
+def test_macro_section_on_stock_page(client, svc):
+    from aldef.core import schema
+    login(client)
+    rules = [{"rule": "macro_cpi_yoy_max", "passed": False, "value": 4.08, "op": "<=", "threshold": 3.5, "message": "x"}]
+    with svc.engine.begin() as conn:
+        conn.execute(schema.market_regimes.insert().values(
+            run_id=None, market="NASDAQ", as_of=NOW, regime="NEUTRAL", score=50.0, rules=rules, sources=[],
+            created_at=NOW))
+    html = client.get("/saham/BRKO").text
+    assert "<h3>Makroekonomi</h3>" in html and "Inflasi AS terkendali" in html and "4.08" in html
