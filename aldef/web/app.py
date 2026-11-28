@@ -85,12 +85,27 @@ class DashboardAuth:
 
 
 def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | None = None,
-               telegram_client=None, telegram_env=None) -> FastAPI:
+               telegram_client=None, telegram_env=None, services=None) -> FastAPI:
     cfg = cfg or load_config()
     if engine is None:
         from aldef.pipeline.factory import build_engine
 
         engine = build_engine(cfg)
+    _svc_cache: dict = {}
+
+    def svc():
+        """Services (provider data, event log) untuk halaman saham — dibuat sekali per proses."""
+        if services is not None:
+            return services
+        if "svc" not in _svc_cache:
+            from aldef.core.events import EventLogger
+            from aldef.core.marketdata import MarketData
+            from aldef.pipeline.runner import Services
+
+            events = EventLogger(cfg.logs_dir, engine)
+            _svc_cache["svc"] = Services(cfg=cfg, md=MarketData.from_config(cfg, engine=engine, events=events),
+                                         events=events, engine=engine)
+        return _svc_cache["svc"]
     auth = DashboardAuth.from_env(cfg)
     tz = cfg.settings.app.display_timezone
     if https_only is None:
@@ -102,8 +117,31 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
                        session_cookie="aldef_session", max_age=int(cfg.settings.dashboard.session_hours * 3600),
                        same_site="lax", https_only=https_only)
 
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
     templates = Jinja2Templates(directory=str(TEMPLATES))
-    templates.env.filters.update(money=money, num=num, wib=lambda dt: fmt_display(dt, tz))
+
+    def pct(v, d=2):
+        return "-" if v is None else f"{v:+.{d}f}%"
+
+    def compact(v):
+        if v is None:
+            return "-"
+        for div, suf in ((1e12, "T"), (1e9, "M"), (1e6, "jt"), (1e3, "rb")):
+            if abs(v) >= div:
+                return f"{v / div:,.2f} {suf}"
+        return f"{v:,.0f}"
+
+    def smart(v):
+        """Angka aturan: ringkas bila besar (nilai transaksi), 2 desimal bila kecil."""
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) >= 1e6:
+            return compact(v)
+        return num(v, 2)
+
+    templates.env.filters.update(money=money, num=num, wib=lambda dt: fmt_display(dt, tz), pct=pct, compact=compact,
+                                 smart=smart)
     templates.env.globals.update(disclaimer=DISCLAIMER, version=__version__, markets=MARKETS, statuses=STATUSES)
 
     @app.middleware("http")
@@ -133,8 +171,8 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         if not token or not hmac.compare_digest(token, request.session.get("csrf", "")):
             raise HTTPException(403, "Token CSRF tidak valid — muat ulang halaman")
 
-    def page(request: Request, name: str, **ctx) -> HTMLResponse:
-        return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+    def page(request: Request, template: str, /, **ctx) -> HTMLResponse:
+        return templates.TemplateResponse(request, template, {"user": request.session.get("user"),
                                                           "csrf": csrf_token(request), **ctx})
 
     def require_login(request: Request):
@@ -152,6 +190,15 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         return RedirectResponse(exc.url, status_code=303)
 
     # --- publik -----------------------------------------------------------------------------
+    FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" '
+               'fill="#1f5fbf"/><path d="M6 22l6-7 5 4 9-11" fill="none" stroke="#fff" stroke-width="3" '
+               'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+    @app.get("/favicon.ico")
+    @app.get("/favicon.svg")
+    def favicon():
+        return Response(FAVICON, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
     @app.get("/healthz")
     def healthz():
         try:
@@ -252,6 +299,69 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         stmt = (sa.select(d, r.c.ticker, r.c.market, r.c.action, r.c.setup, r.c.entry, r.c.currency)
                 .join(r, r.c.id == d.c.recommendation_id).order_by(d.c.decided_at.desc()).limit(200))
         return page(request, "decisions.html.j2", rows=repo.fetch_all(engine, stmt))
+
+    # --- detail saham ----------------------------------------------------------------------
+    from aldef.web import stock
+
+    def _resolve_or_404(ticker: str):
+        try:
+            return stock.resolve(svc(), ticker)
+        except stock.TickerNotFound:
+            raise HTTPException(404, f"Ticker {ticker} tidak ditemukan")
+
+    @app.get("/cari", response_class=HTMLResponse)
+    def cari(request: Request, q: str = ""):
+        require_login(request)
+        q = q.strip()[:20]
+        if not q:
+            return page(request, "cari.html.j2", q="", suggestions=[])
+        try:
+            r = stock.resolve(svc(), q)
+        except stock.TickerNotFound as exc:
+            return page(request, "cari.html.j2", q=q, suggestions=exc.suggestions)
+        return RedirectResponse(f"/saham/{r.ticker}", status_code=303)
+
+    @app.get("/saham/{ticker}", response_class=HTMLResponse)
+    def saham(request: Request, ticker: str):
+        require_login(request)
+        r = _resolve_or_404(ticker.upper())
+        if r.ticker != ticker:
+            return RedirectResponse(f"/saham/{r.ticker}", status_code=303)
+        ctx = stock.page_context(svc(), r.ticker, r.market)
+        return page(request, "saham.html.j2", **ctx, message=request.query_params.get("msg"))
+
+    @app.get("/api/saham/{ticker}/chart")
+    def saham_chart(request: Request, ticker: str):
+        if auth.problem or request.session.get("user") != auth.user:
+            return JSONResponse({"detail": "login diperlukan"}, status_code=401)
+        r = _resolve_or_404(ticker.upper())
+        return JSONResponse(stock.chart_payload(svc(), r.ticker, r.market),
+                            headers={"Cache-Control": "private, max-age=300"})
+
+    @app.post("/saham/{ticker}/analisa")
+    def saham_analisa(request: Request, ticker: str, csrf: str = Form("")):
+        require_login(request)
+        check_csrf(request, csrf)
+        r = _resolve_or_404(ticker.upper())
+        from urllib.parse import quote
+
+        from aldef.pipeline.runner import analyze_single
+
+        try:
+            run = analyze_single(svc(), r.ticker, r.market)
+        except Exception as exc:
+            return RedirectResponse(f"/saham/{r.ticker}?msg={quote('Analisa gagal: ' + exc.__class__.__name__)}",
+                                    status_code=303)
+        t = run.tickers[0] if run.tickers else None
+        if t is not None and t.recommendation is not None:
+            msg = (f"Analisa selesai: {t.recommendation.action.value} · status {t.recommendation.status.value}"
+                   + (" (rekomendasi baru)" if t.created else " (sudah ada untuk sesi data ini)")
+                   + f" · ID {t.stored_id}")
+        elif t is not None and t.exit is not None:
+            msg = f"Analisa selesai: posisi dimiliki → {t.exit.action.value}"
+        else:
+            msg = "Analisa selesai: belum ada sinyal yang memenuhi syarat rekomendasi"
+        return RedirectResponse(f"/saham/{r.ticker}?msg={quote(msg)}", status_code=303)
 
     @app.get("/hasil", response_class=HTMLResponse)
     def hasil(request: Request):

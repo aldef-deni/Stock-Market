@@ -1,0 +1,20 @@
+{% extends "base.html.j2" %}
+{% block title %}Cari saham — Aldef Market{% endblock %}
+{% block content %}
+<h1>Cari saham</h1>
+<form method="get" action="/cari" class="card" role="search">
+  <input name="q" value="{{ q }}" placeholder="Ticker atau nama, mis. ANTM, BBRI.JK, AAPL" maxlength="20" style="width:min(360px,100%)" autofocus>
+  <button class="primary" type="submit">Cari</button>
+  <p class="muted" style="margin:.5rem 0 0;font-size:.85rem">Saham IDX boleh tanpa akhiran .JK (ANTM → ANTM.JK). Saham AS dicari di daftar resmi Nasdaq Trader (NASDAQ &amp; NYSE).</p>
+</form>
+{% if q %}
+<div class="card">
+  {% if suggestions %}
+  <p>Tidak ada ticker persis <b>{{ q }}</b>. Mungkin maksud Anda:</p>
+  <div class="wrap"><table><tr><th>Ticker</th><th>Pasar</th><th>Nama</th></tr>
+  {% for x in suggestions %}<tr><td><a href="/saham/{{ x.ticker }}"><strong>{{ x.ticker }}</strong></a></td><td>{{ x.market }}</td><td>{{ x.name or "-" }}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}<p class="muted">Ticker <b>{{ q }}</b> tidak ditemukan di IDX, NASDAQ, maupun NYSE.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

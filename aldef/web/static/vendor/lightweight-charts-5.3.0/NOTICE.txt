@@ -1,0 +1,8 @@
+TradingView Lightweight Charts v5.3.0
+https://github.com/tradingview/lightweight-charts
+Licensed under the Apache License, Version 2.0 (lihat LICENSE).
+Copyright (c) 2025 TradingView, Inc.
+
+Sumber: https://registry.npmjs.org/lightweight-charts/-/lightweight-charts-5.3.0.tgz
+Integrity (sha512) tarball: sha512-w16fu2/FteUkIJdgc9G2tOCKs1fwFSqnqF8+kMgHGv0uGIfcfpEJhziSaQbML1yrkbeg4nQXV3msjmhBzhLNhw==
+File tidak diubah. Logo atribusi TradingView ditampilkan pada chart (layout.attributionLogo = true).

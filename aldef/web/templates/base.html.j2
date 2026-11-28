@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>{% block title %}Aldef Market{% endblock %}</title>
 <style>
   :root { --bg:#f6f7f9; --panel:#fff; --fg:#1b2230; --muted:#5d6878; --line:#e2e6ec; --acc:#1f5fbf;
@@ -38,7 +39,10 @@
   .msg { padding:.6rem .8rem; border-left:4px solid var(--acc); background:var(--panel); margin-bottom:1rem }
   .disc { font-size:.85rem; color:var(--muted); border-top:1px solid var(--line); margin-top:2rem; padding-top:.8rem }
   form.inline { display:inline }
+  .search { display:flex; gap:.4rem } .search input { width:11rem }
+  @media (max-width:640px) { .search input { width:7.5rem } }
 </style>
+{% block head %}{% endblock %}
 </head>
 <body>
 <header><div class="bar">
@@ -47,6 +51,9 @@
   <nav><a href="/">Ringkasan</a><a href="/recs">Rekomendasi</a><a href="/decisions">Keputusan</a><a href="/hasil">Hasil</a>
        <a href="/runs">Run &amp; Job</a><a href="/laporan">Laporan</a></nav>
   <span class="spacer"></span>
+  <form class="search" method="get" action="/cari" role="search">
+    <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
+    <button type="submit">Cari</button></form>
   <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Keluar ({{ user }})</button></form>
   {% endif %}

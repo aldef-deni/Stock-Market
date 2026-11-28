@@ -18,13 +18,6 @@ PW = "rahasia-panjang-123"
 
 
 @pytest.fixture()
-def dash_env(monkeypatch):
-    monkeypatch.setenv("DASHBOARD_USER", "owner")
-    monkeypatch.setenv("DASHBOARD_PASSWORD", PW)
-    monkeypatch.setenv("DASHBOARD_SECRET_KEY", "k" * 40)
-
-
-@pytest.fixture()
 def world(make_svc_factory, dash_env):
     from tests.test_pipeline import frames
     svc = make_svc_factory(NOW, frames=frames())

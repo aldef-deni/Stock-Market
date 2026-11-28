@@ -318,6 +318,23 @@ Pasang reverse proxy HTTPS (nginx/Caddy) ke `127.0.0.1:8000`. Rahasia hanya di `
 > Catatan: `Dockerfile` dan `docker-compose.yml` belum diuji di lingkungan pengembangan (Docker tidak
 > terpasang); uji di server sebelum dipakai produksi.
 
+### Halaman detail saham
+
+Ketik ticker di kotak **Cari** pada navigasi dashboard (`ANTM`, `BBRI.JK`, `AAPL`, ...) atau buka
+`https://market.aldef.tech/saham/<TICKER>`. Saham IDX boleh tanpa `.JK`; saham AS dicari di daftar
+resmi Nasdaq Trader (di-cache 24 jam di `data/cache/`). Isi halaman:
+
+- harga terakhir, perubahan, OHLC, volume, nilai transaksi, rentang 52 minggu, status & waktu data;
+- **chart interaktif** (TradingView Lightweight Charts v5.3.0, di-host sendiri — tidak ada CDN, CSP tetap
+  ketat): candlestick + EMA20/50/200 + volume, panel RSI(14) dan MACD, legenda crosshair, rentang
+  1B–5T, toggle indikator, penanda rekomendasi/paper/backtest, garis entry/stop/target; ikut tema terang/gelap;
+- teknikal (RSI, MACD, ATR, jarak ke EMA, support/resistance), return 1B/3B/1T, regime pasar;
+- evaluasi kedua setup (aturan lulus/gagal + nilai, level ter-tick, R:R), backtest khusus saham itu,
+  riwayat rekomendasi, paper trading, dan berita/filing tersimpan;
+- tombol **Analisa sekarang**: menjalankan pipeline lengkap (termasuk risk) → rekomendasi PENDING/BLOCKED.
+
+Lisensi library chart: `aldef/web/static/vendor/lightweight-charts-5.3.0/LICENSE` (Apache-2.0) & `NOTICE.txt`.
+
 ## Fase 3 — Evaluasi
 
 Konfigurasi di `config/evaluation.yaml`: biaya beli/jual & slippage per pasar (**cek ulang ke broker

@@ -1,0 +1,212 @@
+{% extends "base.html.j2" %}
+{% macro rv(x) %}{{ x.value | smart }}{% if x.op and x.op != "is" %} <span class="muted">{{ x.op }} {{ x.threshold | smart }}</span>{% endif %}{% endmacro %}
+{% set s = summary %}
+{% block title %}{{ ticker }}{% if name %} · {{ name }}{% endif %} — Aldef Market{% endblock %}
+{% block head %}
+<script src="/static/vendor/lightweight-charts-5.3.0/lightweight-charts.standalone.production.js" defer></script>
+<script src="/static/js/saham.js" defer></script>
+<style>
+  .hero { display:grid; grid-template-columns:1fr auto; gap:1rem; align-items:end; margin-bottom:1rem }
+  .hero h1 { font-size:1.9rem; margin:0; letter-spacing:-.02em } .hero .name { color:var(--muted); font-size:1rem; margin:.15rem 0 .5rem }
+  .tags { display:flex; flex-wrap:wrap; gap:.4rem } .tag { font-size:.75rem; padding:.1rem .5rem; border-radius:999px; border:1px solid var(--line); color:var(--muted) }
+  .price { text-align:right } .price .big { font-size:2.3rem; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.02em; line-height:1.1 }
+  .chg { display:inline-block; margin-top:.2rem; padding:.15rem .55rem; border-radius:6px; font-weight:600; font-variant-numeric:tabular-nums }
+  .chg.up { color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, transparent) } .chg.down { color:var(--bad); background:color-mix(in srgb, var(--bad) 14%, transparent) }
+  .asof { color:var(--muted); font-size:.82rem; margin-top:.3rem }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:.6rem; margin-bottom:1rem }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.55rem .7rem }
+  .tile .k { color:var(--muted); font-size:.75rem } .tile .v { font-weight:600; font-size:1rem; font-variant-numeric:tabular-nums }
+  .range52 { position:relative; height:6px; border-radius:3px; background:var(--line); margin:.45rem 0 .2rem }
+  .range52 i { position:absolute; top:-4px; width:3px; height:14px; border-radius:2px; background:var(--acc) }
+  .chart-card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:.6rem; margin-bottom:1rem }
+  .toolbar { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; justify-content:space-between; margin:.1rem .2rem .5rem }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden }
+  .seg button { border:0; border-radius:0; padding:.3rem .6rem; font-size:.82rem; background:transparent }
+  .seg button.on { background:var(--acc); color:#fff }
+  .toggles { display:flex; flex-wrap:wrap; gap:.6rem; font-size:.82rem; color:var(--muted) } .toggles label { cursor:pointer; user-select:none }
+  .sw { display:inline-block; width:10px; height:3px; border-radius:2px; vertical-align:middle; margin-right:.25rem }
+  #lwc { position:relative; height:min(640px, 72vh); min-height:420px }
+  .legend { position:absolute; left:.6rem; top:.4rem; z-index:3; font-size:.8rem; font-variant-numeric:tabular-nums; pointer-events:none; color:var(--fg) }
+  .legend b { font-weight:600 } .legend span { margin-right:.6rem }
+  .chart-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted) }
+  .chart-foot { color:var(--muted); font-size:.75rem; margin:.4rem .2rem 0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:.5rem }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:1rem }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:.25rem .8rem; font-variant-numeric:tabular-nums } .kv .k { color:var(--muted) }
+  .meter { height:8px; border-radius:4px; background:linear-gradient(90deg, var(--ok) 0 30%, var(--line) 30% 70%, var(--bad) 70%); position:relative; margin:.4rem 0 }
+  .meter i { position:absolute; top:-4px; width:4px; height:16px; border-radius:2px; background:var(--fg) }
+  .setup-head { display:flex; gap:.9rem; align-items:center; margin-bottom:.5rem }
+  .ring { --p:0; width:64px; height:64px; border-radius:50%; flex:none; display:grid; place-items:center;
+          background:conic-gradient(var(--acc) calc(var(--p) * 1%), var(--line) 0) }
+  .ring span { width:50px; height:50px; border-radius:50%; background:var(--panel); display:grid; place-items:center; font-weight:700; font-size:.95rem }
+  .rules { list-style:none; padding:0; margin:.3rem 0 0; font-size:.86rem } .rules li { display:grid; grid-template-columns:1.2rem 1fr auto; gap:.4rem; padding:.22rem 0; border-bottom:1px dashed var(--line) }
+  .rules .y { color:var(--ok) } .rules .n { color:var(--bad) } .rules code { font-size:.82rem }
+  .lv { display:grid; grid-template-columns:repeat(4,1fr); gap:.4rem; margin:.5rem 0; text-align:center; font-variant-numeric:tabular-nums }
+  .lv div { border:1px solid var(--line); border-radius:7px; padding:.35rem } .lv .k { font-size:.72rem; color:var(--muted) }
+  .news { list-style:none; padding:0; margin:0 } .news li { padding:.45rem 0; border-bottom:1px solid var(--line) } .news .m { color:var(--muted); font-size:.78rem }
+  .up { color:var(--ok) } .down { color:var(--bad) }
+  @media (max-width:700px) { .legend { font-size:.68rem; left:.3rem; right:3.2rem } .legend span { margin-right:.35rem }
+    #lwc { height:min(560px, 78vh) } .hero { grid-template-columns:1fr } .price { text-align:left } .hero h1 { font-size:1.5rem } .price .big { font-size:1.9rem } }
+</style>
+{% endblock %}
+{% block content %}
+{% if message %}<div class="msg">{{ message }}</div>{% endif %}
+
+<section class="hero">
+  <div>
+    <h1>{{ ticker }}</h1>
+    <div class="name">{{ name or "Nama perusahaan tidak tersedia" }}</div>
+    <div class="tags">
+      <span class="tag">{{ market }}</span><span class="tag">{{ currency }}</span>
+      {% if sector %}<span class="tag">{{ sector }}</span>{% endif %}
+      <span class="tag">satuan {{ unit }}{% if unit == "lot" %} · 1 lot = {{ lot_size }} lembar{% endif %}</span>
+      <span class="b b-{{ 'ok' if bars.freshness.value == 'ok' else 'stale' }}">data {{ bars.freshness.value }}</span>
+      {% if regime %}<span class="b b-{{ regime.regime }}">{{ market }} {{ regime.regime }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="price">
+    {% if s %}
+    <div class="big">{{ s.last | money(currency) }}</div>
+    {% if s.change is not none %}<span class="chg {{ 'up' if s.change >= 0 else 'down' }}">{{ "▲" if s.change >= 0 else "▼" }} {{ s.change | money(currency) }} ({{ s.change_pct | pct }})</span>{% endif %}
+    {% else %}<div class="big muted">—</div>{% endif %}
+    <div class="asof">{{ bars.provider }} · close {{ bars.as_of | wib }}{% if bars.note %} · {{ bars.note }}{% endif %}</div>
+    <form method="post" action="/saham/{{ ticker }}/analisa" style="margin-top:.5rem">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="primary" type="submit" title="Jalankan pipeline lengkap (market, trading, news, risk) untuk saham ini">Analisa sekarang</button>
+    </form>
+  </div>
+</section>
+
+{% if s %}
+<section class="tiles">
+  <div class="tile"><div class="k">Open</div><div class="v">{{ s.open | money(currency) }}</div></div>
+  <div class="tile"><div class="k">High / Low</div><div class="v">{{ s.high | money(currency) }} / {{ s.low | money(currency) }}</div></div>
+  <div class="tile"><div class="k">Prev close</div><div class="v">{{ s.prev | money(currency) }}</div></div>
+  <div class="tile"><div class="k">Volume</div><div class="v">{{ s.volume | compact }}</div></div>
+  <div class="tile"><div class="k">Vol. relatif (20H)</div><div class="v">{{ s.rel_volume | num(2) }}×</div></div>
+  <div class="tile"><div class="k">Nilai transaksi rata² 20H</div><div class="v">{{ s.avg_value_20 | compact }}</div></div>
+  <div class="tile" style="grid-column:span 2"><div class="k">Rentang 52 minggu</div>
+    {% set span = (s.high_52w - s.low_52w) or 1 %}
+    <div class="range52"><i style="left:calc({{ ((s.last - s.low_52w) / span * 100) | round(1) }}% - 1px)"></i></div>
+    <div class="v" style="display:flex;justify-content:space-between;font-size:.82rem"><span>{{ s.low_52w | money(currency) }}</span><span>{{ s.high_52w | money(currency) }}</span></div></div>
+</section>
+{% endif %}
+
+<section class="chart-card" aria-label="Chart harga">
+  <div class="toolbar">
+    <div class="seg" id="ranges" role="group" aria-label="Rentang waktu">
+      {% for r in ["1B","3B","6B","YTD","1T","3T","5T"] %}<button type="button" data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    </div>
+    <div class="toggles" id="toggles">
+      <label><input type="checkbox" data-t="ema20" checked> <span class="sw" style="background:#f0a020"></span>EMA20</label>
+      <label><input type="checkbox" data-t="ema50" checked> <span class="sw" style="background:#3d8bfd"></span>EMA50</label>
+      <label><input type="checkbox" data-t="ema200" checked> <span class="sw" style="background:#b26bff"></span>EMA200</label>
+      <label><input type="checkbox" data-t="recs" checked> Sinyal</label>
+      <label><input type="checkbox" data-t="paper" checked> Paper</label>
+      <label><input type="checkbox" data-t="bt"> Trade backtest</label>
+      <label><input type="checkbox" data-t="levels" checked> Level</label>
+    </div>
+  </div>
+  <div id="lwc" data-src="/api/saham/{{ ticker }}/chart" data-currency="{{ currency }}">
+    <div class="legend" id="legend"></div>
+    <div class="chart-msg" id="chart-msg">Memuat chart…</div>
+    <noscript><div class="chart-msg">Aktifkan JavaScript untuk melihat chart interaktif.</div></noscript>
+  </div>
+  <div class="chart-foot">
+    <span>Candlestick harian · volume · RSI(14) · MACD(12,26,9) · panel RSI garis 30/70 · gulir untuk zoom, seret untuk geser</span>
+    <span>Chart: TradingView Lightweight Charts (Apache-2.0) · data {{ bars.provider }} (tidak resmi, bisa telat)</span>
+  </div>
+</section>
+
+<div class="cols">
+  <section class="card">
+    <h2 style="margin-top:0">Teknikal</h2>
+    {% if s %}
+    <div class="muted" style="font-size:.8rem">RSI(14) {{ s.rsi | num(1) }} — 30 jenuh jual · 70 jenuh beli</div>
+    <div class="meter"><i style="left:calc({{ (s.rsi or 50) | round(1) }}% - 2px)"></i></div>
+    <div class="kv">
+      <span class="k">MACD / sinyal / histogram</span><span>{{ s.macd | num(3) }} / {{ s.macd_signal | num(3) }} / <b class="{{ 'up' if (s.macd_hist or 0) >= 0 else 'down' }}">{{ s.macd_hist | num(3) }}</b></span>
+      <span class="k">ATR(14)</span><span>{{ s.atr | money(currency) }} ({{ s.atr_pct | num(2) }}%)</span>
+      {% for k, v in s.dist_ema.items() %}<span class="k">Jarak ke {{ k }}</span><span class="{{ 'up' if (v or 0) >= 0 else 'down' }}">{{ v | pct }}</span>{% endfor %}
+      <span class="k">Support terdekat</span><span>{{ s.support | money(currency) }}</span>
+      <span class="k">Resistance terdekat</span><span>{{ s.resistance | money(currency) }}</span>
+    </div>
+    {% else %}<p class="muted">Data harga tidak tersedia.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h2 style="margin-top:0">Kinerja &amp; konteks</h2>
+    {% if s %}
+    <div class="kv">
+      <span class="k">Return 1 bulan</span><span class="{{ 'up' if (s.ret_1m or 0) >= 0 else 'down' }}">{{ s.ret_1m | pct }}</span>
+      <span class="k">Return 3 bulan</span><span class="{{ 'up' if (s.ret_3m or 0) >= 0 else 'down' }}">{{ s.ret_3m | pct }}</span>
+      <span class="k">Return 1 tahun</span><span class="{{ 'up' if (s.ret_1y or 0) >= 0 else 'down' }}">{{ s.ret_1y | pct }}</span>
+    </div>
+    {% endif %}
+    <h3>Regime {{ market }}</h3>
+    {% if regime %}<p><span class="b b-{{ regime.regime }}">{{ regime.regime }}</span> skor {{ regime.score | num(1) }} · {{ regime.created_at | wib }}
+      <br><span class="muted" style="font-size:.85rem">Rekomendasi BUY diblokir otomatis saat RISK_OFF/UNKNOWN (config/risk.yaml).</span></p>
+    {% else %}<p class="muted">Belum ada run untuk pasar ini.</p>{% endif %}
+    <p class="muted" style="font-size:.85rem">Sektor: {{ sector or "tidak diketahui" }}{% if sector_source %} (sumber {{ sector_source }}){% endif %}</p>
+  </section>
+</div>
+
+<h2>Evaluasi setup</h2>
+<div class="cols">
+{% for x in setups %}{% set g = x.signal %}
+  <section class="card">
+    <div class="setup-head">
+      <div class="ring" style="--p:{{ g.score | round(0) }}"><span>{{ g.score | round(0) | int }}</span></div>
+      <div><div style="font-weight:700">{{ g.setup }} {% if g.triggered %}<span class="b b-BUY">TERPICU</span>{% else %}<span class="b b-HOLD">belum</span>{% endif %}</div>
+        <div class="muted" style="font-size:.82rem">{{ x.description }}</div>
+        <div class="muted" style="font-size:.78rem">{{ x.passed }} dari {{ x.total }} aturan lulus · skor = % aturan sinyal</div></div>
+    </div>
+    {% if x.levels %}
+    <div class="lv">
+      <div><div class="k">Entry</div>{{ x.levels.entry | money(currency) }}</div>
+      <div><div class="k">Stop</div><span class="down">{{ x.levels.stop | money(currency) }}</span><div class="k">{{ x.levels.stop_pct | pct(1) }}</div></div>
+      <div><div class="k">Target</div><span class="up">{{ x.levels.target | money(currency) }}</span><div class="k">{{ x.levels.target_pct | pct(1) }}</div></div>
+      <div><div class="k">R:R</div>{{ x.levels.rr | num(2) }}</div>
+    </div>
+    {% endif %}
+    <ul class="rules">
+      {% for r in g.rules %}<li><span class="{{ 'y' if r.passed else 'n' }}">{{ "✓" if r.passed else "✗" }}</span><span><code>{{ r.rule }}</code> <span class="muted">{{ r.message }}</span></span><span>{{ rv(r) }}</span></li>{% endfor %}
+    </ul>
+  </section>
+{% endfor %}
+</div>
+<p class="muted" style="font-size:.82rem">Level dibulatkan ke fraksi harga. Ukuran posisi, batas eksposur, dan aturan risk lainnya dihitung saat
+<b>Analisa sekarang</b> atau job terjadwal — hasilnya menjadi rekomendasi PENDING/BLOCKED.</p>
+
+{% if backtests %}
+<h2>Backtest saham ini</h2>
+<div class="card wrap"><table>
+<tr><th>Setup</th><th>Periode</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th></tr>
+{% for b in backtests %}{% set m = b.metrics %}<tr><td>{{ b.setup }}</td><td>{{ b.period_start }} → {{ b.period_end }}</td><td>{{ m.trades }}</td>
+<td>{{ m.win_rate_pct | num(1) }}</td><td class="{{ 'up' if (m.avg_r or 0) > 0 else 'down' }}">{{ m.avg_r | num(2) }}</td><td>{{ m.profit_factor | num(2) }}</td>
+<td>{{ m.max_drawdown_pct | num(2) }}</td><td>{{ m.total_return_pct | num(2) }}</td></tr>{% endfor %}
+</table><p class="muted" style="font-size:.8rem">Dari backtest terakhir pasar {{ market }}. Centang "Trade backtest" di chart untuk melihat titik entry/exit.</p></div>
+{% endif %}
+
+<div class="cols">
+  <section class="card wrap">
+    <h2 style="margin-top:0">Riwayat rekomendasi</h2>
+    {% if recs %}<table><tr><th>Waktu</th><th>Action</th><th>Setup</th><th>Entry</th><th>Status</th><th></th></tr>
+    {% for r in recs %}<tr><td>{{ r.created_at | wib }}</td><td><span class="b b-{{ r.action }}">{{ r.action }}</span></td><td>{{ r.setup or "-" }}</td>
+      <td>{{ r.entry | money(r.currency) }}</td><td><span class="b b-{{ r.status }}">{{ r.status }}</span></td><td><a href="/recs/{{ r.id }}">Detail →</a></td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Belum ada rekomendasi untuk saham ini.</p>{% endif %}
+  </section>
+  <section class="card wrap">
+    <h2 style="margin-top:0">Paper trading</h2>
+    {% if paper %}<table><tr><th>Sejak</th><th>Entry</th><th>Status</th><th>Exit</th><th>R</th></tr>
+    {% for t in paper %}<tr><td>{{ t.entry_at | wib }}</td><td>{{ t.entry_price | money(t.currency) }}</td><td>{{ t.status }}</td>
+      <td>{{ t.exit_reason or "-" }}</td><td class="{{ 'up' if (t.r_multiple or 0) > 0 else 'down' }}">{{ t.r_multiple | num(2) }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">Belum ada posisi paper untuk saham ini.</p>{% endif %}
+  </section>
+</div>
+
+<h2>Berita &amp; filing</h2>
+<section class="card">
+  {% if news %}<ul class="news">{% for n in news %}<li><a href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.title }}</a>
+    <div class="m">{{ n.source }} · {{ n.published_at | wib }}{% if n.tags %} · {{ n.tags | join(", ") }}{% endif %}{% if n.sentiment is not none %} · sentimen {{ n.sentiment }}{% endif %}</div></li>{% endfor %}</ul>
+  {% else %}<p class="muted">Belum ada berita tersimpan. Klik <b>Analisa sekarang</b> untuk mengambil berita terbaru.</p>{% endif %}
+</section>
+{% endblock %}

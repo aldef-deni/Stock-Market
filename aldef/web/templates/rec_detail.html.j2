@@ -3,7 +3,7 @@
 {% block title %}{{ r.ticker }} — Aldef Market{% endblock %}
 {% block content %}
 {% if message %}<div class="msg">{{ message }}</div>{% endif %}
-<h1>{{ r.ticker }} <span class="b b-{{ r.action }}">{{ r.action }}</span> <span class="b b-{{ r.status }}">{{ r.status }}</span></h1>
+<h1><a href="/saham/{{ r.ticker }}">{{ r.ticker }}</a> <span class="b b-{{ r.action }}">{{ r.action }}</span> <span class="b b-{{ r.status }}">{{ r.status }}</span></h1>
 <p class="muted">ID <code>{{ r.id }}</code> · {{ r.market }} · {{ r.setup or "-" }} · dibuat {{ r.created_at | wib }} · job {{ r.job or "-" }}</p>
 
 <div class="grid">

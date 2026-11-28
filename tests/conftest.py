@@ -77,3 +77,11 @@ def make_svc_factory(cfg, engine, tmp_path):
                         sector_fn=lambda t, m: ("Technology", "test"), corporate_events_fn=lambda t: [],
                         ipo_records_fn=lambda m: [], now_fn=lambda: now)
     return _make
+
+
+@pytest.fixture()
+def dash_env(monkeypatch):
+    """Kredensial dashboard untuk test web (password = tests.test_web.PW)."""
+    monkeypatch.setenv("DASHBOARD_USER", "owner")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "rahasia-panjang-123")
+    monkeypatch.setenv("DASHBOARD_SECRET_KEY", "k" * 40)

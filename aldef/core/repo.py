@@ -151,13 +151,15 @@ def get_recommendation(engine: Engine, rec_id: str) -> dict | None:
 
 
 def list_recommendations(engine: Engine, *, status: str | None = None, market: str | None = None,
-                         limit: int = 50) -> list[dict]:
+                         ticker: str | None = None, limit: int = 50) -> list[dict]:
     t = schema.recommendations
     stmt = sa.select(t).order_by(t.c.created_at.desc()).limit(limit)
     if status:
         stmt = stmt.where(t.c.status == status)
     if market:
         stmt = stmt.where(t.c.market == market)
+    if ticker:
+        stmt = stmt.where(t.c.ticker == ticker)
     return fetch_all(engine, stmt)
 
 

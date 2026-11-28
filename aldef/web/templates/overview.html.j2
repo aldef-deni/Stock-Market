@@ -20,7 +20,7 @@
 {% if pending %}
 <table><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>Skor</th><th></th></tr>
 {% for r in pending %}
-<tr><td>{{ r.created_at | wib }}</td><td>{{ r.market }}</td><td><strong>{{ r.ticker }}</strong></td>
+<tr><td>{{ r.created_at | wib }}</td><td>{{ r.market }}</td><td><strong><a href="/saham/{{ r.ticker }}">{{ r.ticker }}</a></strong></td>
 <td><span class="b b-{{ r.action }}">{{ r.action }}</span></td><td>{{ r.setup or "-" }}</td>
 <td>{{ r.entry | money(r.currency) }}</td><td>{{ r.stop_loss | money(r.currency) }}</td><td>{{ r.target | money(r.currency) }}</td>
 <td>{{ r.quantity }} {{ r.unit }}</td><td>{{ r.total_score | num(1) }}</td><td><a href="/recs/{{ r.id }}">Detail →</a></td></tr>
