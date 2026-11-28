@@ -1,4 +1,5 @@
 {% extends "base.html.j2" %}
+{% from "_rec_cards.html.j2" import rec_cards %}
 {% block title %}Rekomendasi — Aldef Market{% endblock %}
 {% block head %}<script src="/static/js/recs.js" defer></script>
 <style>
@@ -46,7 +47,8 @@
 </form>
 <div class="card wrap">
 {% if rows %}
-<table><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th>
+{{ rec_cards(rows) }}
+<table class="stack mhide"><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th>
 <th>Qty</th><th>Max loss</th><th>R:R</th><th>Skor</th><th>Risk</th><th>Status</th><th></th></tr>
 {% for r in rows %}
 <tr><td>{{ r.created_at | wib }}</td><td>{{ r.market }}</td><td><strong><a href="/saham/{{ r.ticker }}">{{ r.ticker }}</a></strong></td>

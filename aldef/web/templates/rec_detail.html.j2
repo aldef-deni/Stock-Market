@@ -17,7 +17,7 @@
   market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }}<br>news {{ r.scores.news | num(1) }} ·
   portfolio {{ r.scores.portfolio | num(1) }}<br><strong>total {{ r.scores.total | num(1) }}</strong></div>
 <div class="card"><div class="muted">Data harga</div>
-  {{ r.data_freshness.provider }}<br>as of {{ r.data_freshness.as_of }}<br>status <code>{{ r.data_freshness.status }}</code></div>
+  {{ r.data_freshness.provider }}<br>as of {{ r.data_freshness.as_of | wib_iso }}<br>status <code>{{ r.data_freshness.status }}</code></div>
 </div>
 
 <div class="card">
@@ -39,24 +39,24 @@
 
 {% if risk_failed %}
 <h2 class="bad">Risk BLOCK karena</h2>
-<div class="card wrap"><table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
+<div class="card wrap"><table class="stack"><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
 {% for x in risk_failed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td></tr>{% endfor %}
 </table></div>
 {% endif %}
 
 <h2>Aturan gagal</h2>
-<div class="card wrap">{% if r.rules_failed %}<table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th><th>Sumber</th><th>Waktu data</th></tr>
+<div class="card wrap">{% if r.rules_failed %}<table class="stack"><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th><th>Sumber</th><th>Waktu data</th></tr>
 {% for x in r.rules_failed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td>
-<td>{{ x.source or "-" }}</td><td>{{ x.as_of or "-" }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">Tidak ada.</p>{% endif %}</div>
+<td>{{ x.source or "-" }}</td><td>{{ x.as_of | wib_iso }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">Tidak ada.</p>{% endif %}</div>
 
 <h2>Aturan lulus</h2>
-<div class="card wrap"><table><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
+<div class="card wrap"><table class="stack"><tr><th>Aturan</th><th>Nilai vs ambang</th><th>Keterangan</th></tr>
 {% for x in r.rules_passed + risk_passed %}<tr><td><code>{{ x.rule }}</code></td><td>{{ rv(x) }}</td><td class="w">{{ x.message }}</td></tr>{% endfor %}
 </table></div>
 
 {% if links %}
 <h2>Berita &amp; filing</h2>
 <div class="card"><ul>{% for s in links[:15] %}<li><a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.provider }}</a>
- · {{ s.as_of or "-" }}{% if s.note %} · {{ s.note }}{% endif %}</li>{% endfor %}</ul></div>
+ · {{ s.as_of | wib_iso }}{% if s.note %} · {{ s.note }}{% endif %}</li>{% endfor %}</ul></div>
 {% endif %}
 {% endblock %}

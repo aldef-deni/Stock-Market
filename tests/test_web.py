@@ -222,3 +222,14 @@ def test_refresh_all_and_api_requires_login(make_svc_factory, dash_env):
     c.post("/recs/refresh", data={"market": "ALL", "csrf": csrf_of(c.get("/recs").text)})
     assert len(launched) == 3
     assert c.get("/api/jobs?ids=abc").status_code == 400
+
+
+def test_mobile_markup(world):
+    """Ponsel: menu ringkas, kartu rekomendasi, tabel bertumpuk via ui.js."""
+    _, run, c, _ = world
+    login(c)
+    html = c.get("/recs").text
+    assert 'class="mnav"' in html and "☰ Menu" in html and 'src="/static/js/ui.js"' in html
+    assert 'class="mlist"' in html and 'class="mcard"' in html and 'class="stack mhide"' in html
+    assert 'class="grid kpis"' in c.get("/").text
+    assert c.get("/static/js/ui.js").status_code == 200

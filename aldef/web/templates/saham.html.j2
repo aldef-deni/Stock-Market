@@ -237,7 +237,7 @@
 
 {% if backtests | selectattr('metrics.trades') | list %}
 <h2>Backtest saham ini</h2>
-<div class="card wrap"><table>
+<div class="card wrap"><table class="stack">
 <tr><th>Setup</th><th>Periode</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th></tr>
 {% for b in backtests %}{% set m = b.metrics %}<tr><td>{{ b.setup }}</td><td>{{ b.period_start }} → {{ b.period_end }}</td><td>{{ m.trades }}</td>
 <td>{{ m.win_rate_pct | num(1) }}</td><td class="{{ 'up' if (m.avg_r or 0) > 0 else 'down' }}">{{ m.avg_r | num(2) }}</td><td>{{ m.profit_factor | num(2) }}</td>
@@ -248,14 +248,14 @@
 <div class="cols">
   <section class="card wrap">
     <h2 style="margin-top:0">Riwayat rekomendasi</h2>
-    {% if recs %}<table><tr><th>Waktu</th><th>Action</th><th>Setup</th><th>Entry</th><th>Status</th><th></th></tr>
+    {% if recs %}<table class="stack"><tr><th>Waktu</th><th>Action</th><th>Setup</th><th>Entry</th><th>Status</th><th></th></tr>
     {% for r in recs %}<tr><td>{{ r.created_at | wib }}</td><td><span class="b b-{{ r.action }}">{{ r.action }}</span></td><td>{{ r.setup or "-" }}</td>
       <td>{{ r.entry | money(r.currency) }}</td><td><span class="b b-{{ r.status }}">{{ r.status }}</span></td><td><a href="/recs/{{ r.id }}">Detail →</a></td></tr>{% endfor %}</table>
     {% else %}<p class="muted">Belum ada rekomendasi untuk saham ini.</p>{% endif %}
   </section>
   <section class="card wrap">
     <h2 style="margin-top:0">Paper trading</h2>
-    {% if paper %}<table><tr><th>Sejak</th><th>Entry</th><th>Status</th><th>Exit</th><th>R</th></tr>
+    {% if paper %}<table class="stack"><tr><th>Sejak</th><th>Entry</th><th>Status</th><th>Exit</th><th>R</th></tr>
     {% for t in paper %}<tr><td>{{ t.entry_at | wib }}</td><td>{{ t.entry_price | money(t.currency) }}</td><td>{{ t.status }}</td>
       <td>{{ t.exit_reason or "-" }}</td><td class="{{ 'up' if (t.r_multiple or 0) > 0 else 'down' }}">{{ t.r_multiple | num(2) }}</td></tr>{% endfor %}</table>
     {% else %}<p class="muted">Belum ada posisi paper untuk saham ini.</p>{% endif %}

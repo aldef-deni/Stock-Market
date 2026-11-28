@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#10131a">
+<script src="/static/js/ui.js" defer></script>
 <script src="/static/js/local-time.js" defer></script>
 <title>{% block title %}Aldef Market{% endblock %}</title>
 <style>
@@ -41,22 +43,72 @@
   .disc { font-size:.85rem; color:var(--muted); border-top:1px solid var(--line); margin-top:2rem; padding-top:.8rem }
   form.inline { display:inline }
   .search { display:flex; gap:.4rem } .search input { width:11rem }
-  @media (max-width:640px) { .search input { width:7.5rem } }
+  .brand { color:var(--fg); text-decoration:none } nav a.on { color:var(--acc); font-weight:600 }
+  .grid > .card, .cols > .card, .cols > section { margin-bottom:0 } .grid, .cols { margin-bottom:1rem }
+  .mnav { display:none; position:relative }
+  .mlist { display:none }
+  .mcard { display:block; color:var(--fg); text-decoration:none; background:var(--panel); border:1px solid var(--line);
+    border-radius:10px; padding:.65rem .75rem; margin-bottom:.55rem }
+  .mcard:active { background:var(--bg) }
+  .mtop { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap } .mtk { font-weight:700; font-size:1.02rem; margin-right:.15rem }
+  .mscore { margin-left:auto; font-weight:700; font-variant-numeric:tabular-nums; color:var(--muted); font-size:.85rem }
+  .mscore::before { content:"skor "; font-weight:400 }
+  .msub { color:var(--muted); font-size:.8rem; margin-top:.2rem }
+  .mlv { display:grid; grid-template-columns:repeat(3,1fr); gap:.4rem; margin-top:.45rem; font-variant-numeric:tabular-nums; font-size:.9rem }
+  .mlv div { background:var(--bg); border-radius:7px; padding:.3rem .45rem } .mlv span { display:block; font-size:.7rem; color:var(--muted) }
+  .mlv b { font-weight:600 } .up { color:var(--ok) } .down { color:var(--bad) }
+  .mnav summary { list-style:none; cursor:pointer; padding:.45rem .8rem; border:1px solid var(--line); border-radius:8px;
+    background:var(--panel); font-weight:600; user-select:none } .mnav summary::-webkit-details-marker { display:none }
+  .mpanel { position:absolute; right:0; top:calc(100% + .4rem); z-index:50; width:min(92vw, 340px); background:var(--panel);
+    border:1px solid var(--line); border-radius:10px; padding:.6rem; box-shadow:0 12px 32px rgba(0,0,0,.35);
+    display:flex; flex-direction:column; gap:.15rem }
+  .mpanel a { color:var(--fg); text-decoration:none; padding:.6rem .6rem; border-radius:7px } .mpanel a:hover, .mpanel a.on { background:var(--bg) }
+  .mpanel .search input { flex:1; width:auto } .mpanel .search { margin-bottom:.35rem }
+  /* Tabel bertumpuk (kartu per baris) di layar sempit — label diisi otomatis oleh static/js/ui.js */
+  @media (max-width:700px) {
+    body { font-size:15px } main { padding:12px } h1 { font-size:1.25rem; margin-bottom:.7rem } h2 { font-size:1rem; margin:1.1rem 0 .5rem }
+    .bar { padding:.5rem 12px; flex-wrap:nowrap } .desk { display:none !important } .mnav { display:block }
+    .card { padding:.75rem .8rem; border-radius:10px } .grid { grid-template-columns:1fr; gap:.7rem }
+    .grid.kpis { grid-template-columns:1fr 1fr; gap:.6rem } .grid.kpis > .card { padding:.6rem .7rem } .stat { font-size:1.3rem }
+    .mlist { display:block } .mhide { display:none !important } .card.wrap:has(> .mlist) { padding:0; background:transparent; border:0 }
+    .cols { grid-template-columns:1fr !important; gap:.75rem }
+    table.js-stack, table.js-stack tbody, table.js-stack tr, table.js-stack td { display:block; width:100% }
+    table.js-stack tr:has(> th) { display:none }
+    table.js-stack tr { border:1px solid var(--line); border-radius:9px; padding:.35rem .6rem; margin-bottom:.55rem; background:var(--bg) }
+    table.js-stack td { display:flex; justify-content:space-between; gap:.8rem; border:0; padding:.28rem 0; white-space:normal; text-align:right }
+    table.js-stack td::before { content:attr(data-label); color:var(--muted); font-size:.8rem; text-align:left; flex:none; max-width:45% }
+    table.js-stack td[data-label=""]::before { content:none } table.js-stack td[data-label=""] { justify-content:flex-end }
+    table.js-stack td.w { text-align:right }
+    .wrap:has(> table.js-stack) { overflow:visible } .card.wrap:has(> table.js-stack) { padding:.5rem; background:transparent; border:0 }
+    .disc { font-size:.78rem }
+  }
 </style>
 {% block head %}{% endblock %}
 </head>
 <body>
 <header><div class="bar">
-  <span class="brand">Aldef Market</span>
+  <a class="brand" href="/">Aldef Market</a>
   {% if user %}
-  <nav><a href="/">Ringkasan</a><a href="/recs">Rekomendasi</a><a href="/decisions">Keputusan</a><a href="/hasil">Hasil</a>
-       <a href="/runs">Run &amp; Job</a><a href="/laporan">Laporan</a></nav>
+  {% set nav = [("/", "Ringkasan"), ("/recs", "Rekomendasi"), ("/decisions", "Keputusan"), ("/hasil", "Hasil"),
+                ("/runs", "Run & Job"), ("/laporan", "Laporan")] %}
+  <nav class="desk">{% for href, label in nav %}<a href="{{ href }}"{% if request.url.path == href or (href != "/" and request.url.path.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</nav>
   <span class="spacer"></span>
-  <form class="search" method="get" action="/cari" role="search">
+  <form class="search desk" method="get" action="/cari" role="search">
     <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
     <button type="submit">Cari</button></form>
-  <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form class="inline desk" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Keluar ({{ user }})</button></form>
+  <details class="mnav">
+    <summary aria-label="Menu">☰ Menu</summary>
+    <div class="mpanel">
+      <form class="search" method="get" action="/cari" role="search">
+        <input name="q" placeholder="Cari saham: ANTM, BBRI, AAPL" aria-label="Cari ticker" maxlength="20" autocomplete="off">
+        <button type="submit" class="primary">Cari</button></form>
+      {% for href, label in nav %}<a href="{{ href }}"{% if request.url.path == href or (href != "/" and request.url.path.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>{% endfor %}
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" style="width:100%">Keluar ({{ user }})</button></form>
+    </div>
+  </details>
   {% endif %}
 </div></header>
 <main>

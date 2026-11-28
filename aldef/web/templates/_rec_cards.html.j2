@@ -1,0 +1,23 @@
+{# Daftar rekomendasi versi ponsel (kartu ringkas). Dipakai di recs & overview; tabel disembunyikan di ponsel. #}
+{% macro rec_cards(rows) %}
+<div class="mlist">
+{% for r in rows %}
+  <a class="mcard" href="/recs/{{ r.id }}">
+    <div class="mtop">
+      <span class="mtk">{{ r.ticker }}</span>
+      <span class="b b-{{ r.action }}">{{ r.action }}</span>
+      <span class="b b-{{ r.status }}">{{ r.status }}</span>
+      <span class="mscore">{{ r.total_score | num(1) }}</span>
+    </div>
+    <div class="msub">{{ r.market }} · {{ r.setup or "-" }} · {{ r.created_at | wib }}</div>
+    <div class="mlv">
+      <div><span>Entry</span>{{ r.entry | money(r.currency) }}</div>
+      <div><span>Stop</span><b class="down">{{ r.stop_loss | money(r.currency) }}</b></div>
+      <div><span>Target</span><b class="up">{{ r.target | money(r.currency) }}</b></div>
+    </div>
+    <div class="msub">{{ r.quantity }} {{ r.unit }} · max loss {{ r.max_loss | money(r.currency) }} · R:R {{ r.reward_risk | num(2) }}
+      {% if r.risk_verdict == "BLOCK" %}· <span class="down">diblokir risk</span>{% endif %}</div>
+  </a>
+{% endfor %}
+</div>
+{% endmacro %}

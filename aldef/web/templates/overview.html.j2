@@ -1,7 +1,8 @@
 {% extends "base.html.j2" %}
+{% from "_rec_cards.html.j2" import rec_cards %}
 {% block content %}
 <h1>Ringkasan</h1>
-<div class="grid">
+<div class="grid kpis">
   {% for m in markets %}{% set r = (regimes | selectattr("market", "equalto", m) | first) %}
   <div class="card"><div class="muted">Regime {{ m }}</div>
     {% if r %}<div class="stat"><span class="b b-{{ r.regime }}">{{ r.regime }}</span></div>
@@ -18,7 +19,8 @@
 <h2>Menunggu keputusan</h2>
 <div class="card wrap">
 {% if pending %}
-<table><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>Skor</th><th></th></tr>
+{{ rec_cards(pending) }}
+<table class="stack mhide"><tr><th>Waktu</th><th>Pasar</th><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>Skor</th><th></th></tr>
 {% for r in pending %}
 <tr><td>{{ r.created_at | wib }}</td><td>{{ r.market }}</td><td><strong><a href="/saham/{{ r.ticker }}">{{ r.ticker }}</a></strong></td>
 <td><span class="b b-{{ r.action }}">{{ r.action }}</span></td><td>{{ r.setup or "-" }}</td>
@@ -30,9 +32,9 @@
 
 <div class="grid">
 <div class="card wrap"><h2 style="margin-top:0">Jadwal berikutnya</h2>
-<table>{% for j in upcoming %}<tr><td>{{ j.due_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td></tr>{% endfor %}</table></div>
+<table class="stack">{% for j in upcoming %}<tr><td>{{ j.due_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td></tr>{% endfor %}</table></div>
 <div class="card wrap"><h2 style="margin-top:0">Job terakhir</h2>
-{% if jobs %}<table>{% for j in jobs %}<tr><td>{{ j.started_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td>
+{% if jobs %}<table class="stack">{% for j in jobs %}<tr><td>{{ j.started_at | wib }}</td><td>{{ j.market }}</td><td>{{ j.job }}</td>
 <td><span class="b b-{{ j.status }}">{{ j.status }}</span></td></tr>{% endfor %}</table>
 {% else %}<p class="muted">Belum ada job terjadwal.</p>{% endif %}</div>
 </div>

@@ -8,7 +8,7 @@ postclose. Kurva ekuitas memakai risiko {{ risk_pct }}% per trade. Kinerja masa 
 Perbandingan dengan indeks untuk paper trading ada di <a href="/laporan">laporan kinerja</a>.</p>
 
 <h2>Paper trading</h2>
-<div class="card wrap"><table>
+<div class="card wrap"><table class="stack">
 <tr><th>Cakupan</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Expectancy %/trade</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th></tr>
 {{ mrow("Semua pasar", overall) }}
 {% for m in markets %}{{ mrow(m, per_market[m].metrics) }}{% endfor %}
@@ -16,7 +16,7 @@ Perbandingan dengan indeks untuk paper trading ada di <a href="/laporan">laporan
 
 <h2>Posisi terbuka ({{ open | length }})</h2>
 <div class="card wrap">
-{% if open %}<table><tr><th>Ticker</th><th>Pasar</th><th>Entry</th><th>Stop</th><th>Target</th><th>Lembar</th><th>Terakhir</th><th>R</th><th>%</th><th>Sesi</th><th>Sejak</th><th></th></tr>
+{% if open %}<table class="stack"><tr><th>Ticker</th><th>Pasar</th><th>Entry</th><th>Stop</th><th>Target</th><th>Lembar</th><th>Terakhir</th><th>R</th><th>%</th><th>Sesi</th><th>Sejak</th><th></th></tr>
 {% for t in open %}<tr><td><strong>{{ t.ticker }}</strong></td><td>{{ t.market }}</td><td>{{ t.entry_price | money(t.currency) }}</td>
 <td>{{ t.stop_loss | money(t.currency) }}</td><td>{{ t.target | money(t.currency) }}</td><td>{{ t.shares }}</td><td>{{ t.last_price | money(t.currency) }}</td>
 <td class="{{ 'ok' if (t.unrealized_r or 0) >= 0 else 'bad' }}">{{ t.unrealized_r | num(2) }}</td><td>{{ t.unrealized_pct | num(2) }}</td>
@@ -26,7 +26,7 @@ Perbandingan dengan indeks untuk paper trading ada di <a href="/laporan">laporan
 
 <h2>Trade selesai</h2>
 <div class="card wrap">
-{% if closed %}<table><tr><th>Ticker</th><th>Pasar</th><th>Entry</th><th>Exit</th><th>Alasan</th><th>R</th><th>Return %</th><th>P/L</th><th>P/L IDR</th><th>Keluar</th></tr>
+{% if closed %}<table class="stack"><tr><th>Ticker</th><th>Pasar</th><th>Entry</th><th>Exit</th><th>Alasan</th><th>R</th><th>Return %</th><th>P/L</th><th>P/L IDR</th><th>Keluar</th></tr>
 {% for t in closed %}<tr><td><strong>{{ t.ticker }}</strong></td><td>{{ t.market }}</td><td>{{ t.entry_price | money(t.currency) }}</td>
 <td>{{ t.exit_price | money(t.currency) }}</td><td>{{ t.exit_reason }}</td>
 <td class="{{ 'ok' if (t.r_multiple or 0) > 0 else 'bad' }}">{{ t.r_multiple | num(2) }}</td><td>{{ t.return_pct | num(2) }}</td>
@@ -36,7 +36,7 @@ Perbandingan dengan indeks untuk paper trading ada di <a href="/laporan">laporan
 
 <h2>Backtest terakhir per setup</h2>
 <div class="card wrap">
-{% if backtests %}<table><tr><th>Pasar</th><th>Setup</th><th>Periode</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th><th>Benchmark</th><th>Benchmark %</th><th>Dijalankan</th></tr>
+{% if backtests %}<table class="stack"><tr><th>Pasar</th><th>Setup</th><th>Periode</th><th>Trade</th><th>Win rate %</th><th>Rata-rata R</th><th>Profit factor</th><th>Max DD %</th><th>Total return %</th><th>Benchmark</th><th>Benchmark %</th><th>Dijalankan</th></tr>
 {% for b in backtests %}{% set m = b.metrics %}<tr><td>{{ b.market }}</td><td>{{ b.setup }}</td><td>{{ b.period_start }} → {{ b.period_end }}</td>
 <td>{{ m.trades }}</td><td>{{ m.win_rate_pct | num(1) }}</td><td>{{ m.avg_r | num(2) }}</td><td>{{ m.profit_factor | num(2) }}</td>
 <td>{{ m.max_drawdown_pct | num(2) }}</td><td>{{ m.total_return_pct | num(2) }}</td><td>{{ b.benchmark.symbol }}</td><td>{{ b.benchmark.return_pct | num(2) }}</td>
