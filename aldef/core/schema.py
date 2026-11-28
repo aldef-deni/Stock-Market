@@ -236,6 +236,41 @@ decisions = sa.Table(
     **MYSQL_OPTS,
 )
 
+scheduled_jobs = sa.Table(
+    "scheduled_jobs", metadata,
+    sa.Column("id", BigId, primary_key=True, autoincrement=True),
+    sa.Column("market", sa.String(10), nullable=False),
+    sa.Column("job", sa.String(20), nullable=False),
+    sa.Column("session_date", sa.Date(), nullable=False),
+    sa.Column("slot", sa.String(10), nullable=False),          # "main" atau "HHMM" (UTC) untuk intraday
+    sa.Column("due_at", UTCDateTime(), nullable=False),
+    sa.Column("started_at", UTCDateTime(), nullable=False),
+    sa.Column("finished_at", UTCDateTime(), nullable=True),
+    sa.Column("status", sa.String(10), nullable=False),
+    sa.Column("run_id", sa.String(40), nullable=True),
+    sa.Column("error", sa.Text(), nullable=True),
+    # Kunci "sekali per sesi": cron yang tumpang-tindih tidak menjalankan job yang sama dua kali.
+    sa.UniqueConstraint("market", "job", "session_date", "slot", name="uq_scheduled_jobs_key"),
+    sa.CheckConstraint("status IN ('running','ok','error','stale')", name="status"),
+    sa.Index("ix_scheduled_jobs_started", "started_at"),
+    **MYSQL_OPTS,
+)
+
+notifications = sa.Table(
+    "notifications", metadata,
+    sa.Column("id", BigId, primary_key=True, autoincrement=True),
+    sa.Column("recommendation_id", sa.String(40), nullable=True),
+    sa.Column("channel", sa.String(12), nullable=False),
+    sa.Column("kind", sa.String(20), nullable=False),          # "recommendation" | "summary" | "test"
+    sa.Column("chat_id", sa.String(32), nullable=True),
+    sa.Column("message_id", sa.String(32), nullable=True),
+    sa.Column("status", sa.String(10), nullable=False),        # "sent" | "error"
+    sa.Column("error", sa.Text(), nullable=True),
+    sa.Column("sent_at", UTCDateTime(), nullable=False),
+    sa.Index("ix_notifications_rec", "recommendation_id"),
+    **MYSQL_OPTS,
+)
+
 events = sa.Table(
     "events", metadata,
     sa.Column("id", BigId, primary_key=True, autoincrement=True),

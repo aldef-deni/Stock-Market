@@ -96,6 +96,30 @@ class JobsSection(Strict):
     postclose: PostcloseJob = PostcloseJob()
 
 
+class SchedulerSection(Strict):
+    markets: list[MarketCode] = list(MARKETS)
+    postclose_grace_hours: float = Field(12, gt=0)
+    stale_running_hours: float = Field(3, gt=0)
+    loop_interval_seconds: int = Field(300, ge=30)
+
+
+class TelegramSection(Strict):
+    enabled: bool = True
+    notify_actions: list[Literal["BUY", "SELL", "WATCH", "HOLD"]] = ["BUY", "SELL", "WATCH"]
+    send_run_summary: bool = True
+    max_messages_per_run: int = Field(15, ge=1, le=50)
+
+
+class NotificationsSection(Strict):
+    telegram: TelegramSection = TelegramSection()
+
+
+class DashboardSection(Strict):
+    session_hours: float = Field(12, gt=0)
+    login_max_attempts: int = Field(5, ge=1)
+    login_lock_minutes: float = Field(15, gt=0)
+
+
 class Settings(Strict):
     app: AppSection = AppSection()
     database: DatabaseSection = DatabaseSection()
@@ -103,6 +127,9 @@ class Settings(Strict):
     providers: ProvidersSection = ProvidersSection()
     freshness: FreshnessSection = FreshnessSection()
     jobs: JobsSection = JobsSection()
+    scheduler: SchedulerSection = SchedulerSection()
+    notifications: NotificationsSection = NotificationsSection()
+    dashboard: DashboardSection = DashboardSection()
 
     @field_validator("markets")
     @classmethod

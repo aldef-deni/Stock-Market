@@ -16,8 +16,10 @@ app = typer.Typer(help="Aldef Market Reader - rule-based, tanpa AI. Alat bantu r
                   no_args_is_help=True, pretty_exceptions_enable=False)
 db_app = typer.Typer(help="Database (MySQL) & migrasi")
 symbols_app = typer.Typer(help="Daftar simbol/emiten")
+scheduler_app = typer.Typer(help="Scheduler per pasar berbasis kalender bursa")
 app.add_typer(db_app, name="db")
 app.add_typer(symbols_app, name="symbols")
+app.add_typer(scheduler_app, name="scheduler")
 
 # Konsol Windows sering bukan UTF-8; paksa agar karakter seperti '—' tidak rusak/crash.
 for stream in (sys.stdout, sys.stderr):
@@ -261,6 +263,74 @@ def symbols_update(market: str = typer.Option(..., "--market", "-m")):
                                lot_size=mr.lot_size, is_etf=bool(r["is_etf"]), source=source, updated_at=now)
     svc.events.log("symbols_updated", market=market, count=len(df), source=source)
     typer.echo(f"{len(df)} simbol {market} disimpan (sumber {source})")
+
+
+def _after_run_hook():
+    """Hook notifikasi setelah job terjadwal (Telegram, bila dikonfigurasi)."""
+    try:
+        from aldef.notify.telegram import notify_run
+    except ImportError:  # pragma: no cover
+        return None
+    return notify_run
+
+
+@scheduler_app.command("tick")
+def scheduler_tick(market: list[str] = typer.Option(None, "--market", "-m", help="Batasi pasar (bisa berulang)"),
+                   dry_run: bool = typer.Option(False, "--dry-run", help="Tampilkan job jatuh tempo tanpa menjalankan")):
+    """Satu putaran scheduler — pasang di cron tiap 5 menit."""
+    from aldef.pipeline.scheduler import tick
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    markets = [_market_opt(m) for m in market] if market else None
+    res = tick(svc, markets=markets, dry_run=dry_run, after_run=None if dry_run else _after_run_hook())
+    tz = cfg.settings.app.display_timezone
+    if not res:
+        typer.echo(f"{fmt_display(utcnow(), tz)}: tidak ada job jatuh tempo")
+    for r in res:
+        line = (f"{r.job.market:6} {r.job.job:9} sesi {r.job.session} slot {r.job.slot:4} "
+                f"(jatuh tempo {fmt_display(r.job.due_at, tz)}) -> {r.status}")
+        if r.run_id:
+            line += f" run={r.run_id} rekomendasi={r.recommendations}"
+        if r.error:
+            line += f" error={r.error}"
+        typer.secho(line, fg={"ok": "green", "error": "red"}.get(r.status))
+
+
+@scheduler_app.command("loop")
+def scheduler_loop(interval: int = typer.Option(None, "--interval", help="Detik antar tick (default dari config)")):
+    """Jalankan tick terus-menerus (untuk Docker/VPS). Di cPanel gunakan cron + `scheduler tick`."""
+    from aldef.pipeline.scheduler import loop
+
+    cfg = load_config()
+    secs = interval or cfg.settings.scheduler.loop_interval_seconds
+    typer.echo(f"Scheduler loop tiap {secs} detik (Ctrl+C untuk berhenti)")
+    loop(lambda: _services(load_config(), False), secs, after_run=_after_run_hook())
+
+
+@scheduler_app.command("status")
+def scheduler_status(limit: int = typer.Option(10, "--limit")):
+    """Jadwal job berikutnya (WIB) dan riwayat job terjadwal."""
+    import sqlalchemy as sa
+
+    from aldef.core import schema
+    from aldef.pipeline.scheduler import upcoming
+
+    cfg = load_config()
+    tz = cfg.settings.app.display_timezone
+    typer.echo("Jadwal berikutnya:")
+    for j in upcoming(cfg, n=2)[:9]:
+        typer.echo(f"  {fmt_display(j.due_at, tz)}  {j.market:6} {j.job:9} sesi {j.session}")
+    svc = _services(cfg, False)
+    t = schema.scheduled_jobs
+    with svc.engine.connect() as conn:
+        rows = conn.execute(sa.select(t).order_by(t.c.started_at.desc()).limit(limit)).all()
+    typer.echo("Riwayat:")
+    for r in rows:
+        typer.echo(f"  {fmt_display(r.started_at, tz)}  {r.market:6} {r.job:9} sesi {r.session_date} "
+                   f"{r.status:7} {r.run_id or ''} {r.error or ''}")
+    if not rows:
+        typer.echo("  (belum ada)")
 
 
 @db_app.command("check")

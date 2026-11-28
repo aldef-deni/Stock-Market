@@ -53,3 +53,26 @@ jobs:
     interval_minutes: 60
   postclose:
     minutes_after_close: 30
+
+# Scheduler (Fase 2). Dijalankan oleh cron: `aldef scheduler tick` tiap 5 menit, atau
+# `aldef scheduler loop` di Docker. Job jatuh tempo dihitung dari kalender bursa di atas,
+# jadi zona waktu server/cron tidak berpengaruh. Tiap job hanya jalan sekali per sesi.
+scheduler:
+  markets: [IDX, NASDAQ, NYSE]
+  postclose_grace_hours: 12        # postclose yang terlewat masih dijalankan s/d N jam setelah jatuh tempo
+  stale_running_hours: 3           # job "running" lebih lama dari ini dianggap macet (stale)
+  loop_interval_seconds: 300
+
+# Notifikasi Telegram (Fase 2). Token & chat ID di .env.
+notifications:
+  telegram:
+    enabled: true
+    notify_actions: [BUY, SELL, WATCH]   # rekomendasi PENDING dengan action ini dikirim + tombol Approve/Reject
+    send_run_summary: true               # ringkasan tiap run terjadwal (regime, jumlah rekomendasi, BLOCKED)
+    max_messages_per_run: 15             # batas pesan per run (hindari spam & rate limit Telegram)
+
+# Dashboard web (Fase 2). Kredensial di .env (DASHBOARD_USER, DASHBOARD_PASSWORD, DASHBOARD_SECRET_KEY).
+dashboard:
+  session_hours: 12
+  login_max_attempts: 5                  # gagal login berturut-turut per IP sebelum dikunci
+  login_lock_minutes: 15
