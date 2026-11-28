@@ -46,7 +46,7 @@ def login(client, password=PW, user="owner"):
 
 def test_pages_require_login(world):
     _, run, c, _ = world
-    for path in ("/", "/recs", f"/recs/{run.tickers[0].stored_id}", "/decisions", "/runs", "/reports"):
+    for path in ("/", "/recs", f"/recs/{run.tickers[0].stored_id}", "/decisions", "/runs", "/laporan"):
         r = c.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/login", path
 
@@ -133,10 +133,10 @@ def test_reports_listing_and_traversal(world):
     svc, run, c, _ = world
     login(c)
     name = next(p for p in run.report_paths if p.endswith(".html")).replace("\\", "/").rsplit("/", 1)[-1]
-    assert name in c.get("/reports").text
-    assert c.get(f"/reports/{name}").status_code == 200
-    assert c.get("/reports/..%2F..%2F.env").status_code == 404
-    assert c.get("/reports/secret.html").status_code == 404
+    assert name in c.get("/laporan").text
+    assert c.get(f"/laporan/{name}").status_code == 200
+    assert c.get("/laporan/..%2F..%2F.env").status_code == 404
+    assert c.get("/laporan/secret.html").status_code == 404
 
 
 def test_security_headers(world):

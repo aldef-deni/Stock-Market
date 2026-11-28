@@ -10,6 +10,10 @@ Keamanan:
 
 Jalankan lokal:  uvicorn aldef.web.app:app --reload
 cPanel/Passenger: passenger_wsgi.py (lihat root project).
+
+Catatan cPanel: bila folder aplikasi = document root, server web bisa menyajikan file fisik langsung
+(tanpa login). Karena itu laporan disajikan lewat /laporan/... (bukan /reports/... yang sama dengan
+nama folder), dan .htaccess wajib memblokir akses langsung ke file — lihat deploy/htaccess-aldef.conf.
 """
 
 from __future__ import annotations
@@ -257,14 +261,14 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
                     runs=repo.fetch_all(engine, sa.select(r).order_by(r.c.started_at.desc()).limit(100)),
                     jobs=repo.fetch_all(engine, sa.select(j).order_by(j.c.started_at.desc()).limit(100)))
 
-    @app.get("/reports", response_class=HTMLResponse)
+    @app.get("/laporan", response_class=HTMLResponse)
     def reports(request: Request):
         require_login(request)
         files = sorted((p for p in cfg.reports_dir.glob("*.html") if REPORT_NAME.match(p.name)),
                        key=lambda p: p.stat().st_mtime, reverse=True)[:200]
         return page(request, "reports.html.j2", files=files)
 
-    @app.get("/reports/{name}")
+    @app.get("/laporan/{name}")
     def report_file(request: Request, name: str):
         require_login(request)
         if not REPORT_NAME.match(name):  # cegah path traversal

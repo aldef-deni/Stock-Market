@@ -289,12 +289,20 @@ Lokal: `aldef web` → http://127.0.0.1:8000. Cek kesehatan: `GET /healthz`.
    **Tanpa Terminal:** di halaman Setup Python App, isi *Configuration files* dengan
    `requirements.txt` → **Run Pip Install**; lalu isi *Execute python script* dengan
    `cpanel_setup.py` → **Run Script** (menjalankan `db upgrade` + `db check`).
-4. Klik **Restart** di Setup Python App → buka `https://market.aldef.tech/healthz`, lalu login.
-5. **Cron Jobs** → tiap 5 menit (`*/5 * * * *`):
+4. **Wajib bila folder aplikasi = document root domain:** salin isi `deploy/htaccess-aldef.conf` ke
+   bagian **atas** `.htaccess` (di atas blok `CLOUDLINUX PASSENGER`, jangan ubah blok itu). Tanpa ini
+   server web bisa menyajikan laporan, log, dan `data/portfolio.json` langsung tanpa login.
+   Uji: `curl -s -o /dev/null -w "%{http_code}\n" https://market.aldef.tech/README.md` harus `403`.
+5. Klik **Restart** di Setup Python App → buka `https://market.aldef.tech/healthz`, lalu login.
+   - Bila `CREATE APPLICATION` diulang, cPanel menimpa `passenger_wsgi.py` dengan template bawaan
+     (error `RecursionError`) — extract ulang file itu dari zip deploy.
+   - Bila log berisi `PYTHONHOME = .../3.7` setelah ganti versi Python, LiteSpeed masih memakai path
+     lama: buat symlink `ln -s ~/virtualenv/<app>/3.11 ~/virtualenv/<app>/3.7` atau minta support restart LiteSpeed.
+6. **Cron Jobs** → tiap 5 menit (`*/5 * * * *`):
    ```bash
    cd /home/<user>/folder-project && /home/<user>/virtualenv/<folder-project>/3.11/bin/aldef scheduler tick >> logs/cron.log 2>&1
    ```
-6. Telegram: `aldef telegram set-webhook`.
+7. Telegram: `aldef telegram set-webhook`.
 
 Setiap pembaruan: upload & extract zip baru → `pip install -e .` → `aldef db upgrade` → Restart.
 
