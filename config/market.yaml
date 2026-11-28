@@ -1,0 +1,40 @@
+# Aturan regime pasar (risk-on / neutral / risk-off) per pasar.
+# Skor regime = persentase aturan yang lulus (0-100).
+
+ma_fast: 50
+ma_slow: 200
+
+markets:
+  NASDAQ:
+    indices: ["^IXIC", "^GSPC"]     # indeks pertama = indeks utama
+    use_vix: true
+    use_us10y: true
+    use_usdidr: false
+  NYSE:
+    indices: ["^NYA", "^GSPC"]
+    use_vix: true
+    use_us10y: true
+    use_usdidr: false
+  IDX:
+    indices: ["^JKSE"]
+    use_vix: true                   # sentimen global ikut mempengaruhi IHSG
+    use_us10y: false
+    use_usdidr: true
+
+vix:
+  symbol: "^VIX"
+  caution_above: 20                 # VIX > 20 → aturan 'vix_calm' gagal
+  risk_off_above: 30                # VIX >= 30 → paksa RISK_OFF
+
+us10y:
+  symbol: "^TNX"                    # yield 10 tahun AS dalam persen (4.5 = 4,5%)
+  lookback: 20
+  max_rise_bps: 50                  # naik > 50 bps dalam 20 sesi → aturan gagal
+
+usdidr:
+  lookback: 20
+  max_rise_pct: 3.0                 # USD/IDR naik > 3% (rupiah melemah) dalam 20 bar → aturan gagal
+
+thresholds:
+  risk_on_min_score: 65             # skor >= 65 → RISK_ON
+  risk_off_max_score: 40            # skor <= 40 → RISK_OFF, di antaranya NEUTRAL

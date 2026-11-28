@@ -157,23 +157,28 @@ class MarketData:
     # ------------------------------------------------------------------------
     def usdidr(self, *, run_id: str | None = None) -> DataPoint:
         """Kurs USD/IDR harian terakhir. Stale jika lebih tua dari `fx_max_days` hari kalender."""
-        name = "USDIDR"
+        return self.fx_history("USDIDR", days=15, run_id=run_id)[1]
+
+    def fx_history(self, name: str = "USDIDR", *, days: int = 60,
+                   run_id: str | None = None) -> tuple[pd.Series, DataPoint]:
+        """Histori kurs harian + DataPoint kurs terakhir (dengan status kesegaran)."""
+        empty = pd.Series(dtype=float, name=name)
         if self.fx is None:
-            return DataPoint.missing(name, "none", "FX provider tidak dikonfigurasi")
+            return empty, DataPoint.missing(name, "none", "FX provider tidak dikonfigurasi")
         now = self.now()
         provider = self.fx.name
         try:
-            s = self.fx.daily_rates(name, now.date() - timedelta(days=15), now.date() + timedelta(days=1))
+            s = self.fx.daily_rates(name, now.date() - timedelta(days=days), now.date() + timedelta(days=1))
         except ProviderError as exc:
             self._log("provider_error", "WARNING", run_id=run_id, ticker=name, error=str(exc))
             repo.record_fetch(self.engine, provider=provider, dataset="fx", ticker=name, as_of=None,
                               fetched_at=now, freshness="missing", row_count=0, note=str(exc), run_id=run_id)
-            return DataPoint.missing(name, provider, str(exc))
+            return empty, DataPoint.missing(name, provider, str(exc))
         s = s.dropna()
         if s.empty:
             repo.record_fetch(self.engine, provider=provider, dataset="fx", ticker=name, as_of=None,
                               fetched_at=now, freshness="missing", row_count=0, run_id=run_id)
-            return DataPoint.missing(name, provider, "kurs kosong")
+            return empty, DataPoint.missing(name, provider, "kurs kosong")
         last_date = s.index[-1].date()
         rate = float(s.iloc[-1])
         as_of = datetime(last_date.year, last_date.month, last_date.day, tzinfo=timezone.utc)
@@ -185,5 +190,5 @@ class MarketData:
                           fetched_at=now, freshness=freshness.value, row_count=len(s), note=note, run_id=run_id)
         self._log("data_fx", "INFO" if freshness == Freshness.OK else "WARNING", run_id=run_id,
                   pair=name, rate=rate, as_of=as_of, freshness=freshness.value)
-        return DataPoint(name=name, value=rate, source=Source(provider=provider, as_of=as_of, note=note),
-                         freshness=freshness)
+        return s, DataPoint(name=name, value=rate, source=Source(provider=provider, as_of=as_of, note=note),
+                            freshness=freshness)

@@ -200,12 +200,53 @@ class Setups(Strict):
         return {k: s for k, s in self.setups.items() if s.enabled and market in s.markets}
 
 
+# --- market.yaml -------------------------------------------------------------
+class MarketRegimeDef(Strict):
+    indices: list[str] = Field(min_length=1)
+    use_vix: bool = True
+    use_us10y: bool = False
+    use_usdidr: bool = False
+
+
+class VixDef(Strict):
+    symbol: str = "^VIX"
+    caution_above: float = 20
+    risk_off_above: float = 30
+
+
+class Us10yDef(Strict):
+    symbol: str = "^TNX"
+    lookback: int = Field(20, ge=1)
+    max_rise_bps: float = 50
+
+
+class UsdIdrDef(Strict):
+    lookback: int = Field(20, ge=1)
+    max_rise_pct: float = 3.0
+
+
+class RegimeThresholds(Strict):
+    risk_on_min_score: float = Field(65, ge=0, le=100)
+    risk_off_max_score: float = Field(40, ge=0, le=100)
+
+
+class MarketConfig(Strict):
+    ma_fast: int = Field(50, ge=2)
+    ma_slow: int = Field(200, ge=5)
+    markets: dict[MarketCode, MarketRegimeDef]
+    vix: VixDef = VixDef()
+    us10y: Us10yDef = Us10yDef()
+    usdidr: UsdIdrDef = UsdIdrDef()
+    thresholds: RegimeThresholds = RegimeThresholds()
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
     settings: Settings
     watchlist: Watchlist
     setups: Setups
+    market: MarketConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -244,7 +285,7 @@ def _read_yaml(path: Path) -> dict:
     return data
 
 
-CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml")
+CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -261,6 +302,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         settings=Settings.model_validate(raw["settings.yaml"]),
         watchlist=Watchlist.model_validate(raw["watchlist.yaml"]),
         setups=Setups.model_validate(raw["setups.yaml"]),
+        market=MarketConfig.model_validate(raw["market.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
 
