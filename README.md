@@ -21,7 +21,7 @@ portofolio, dan IPO, lalu menghasilkan rekomendasi yang **menunggu keputusan pem
 | Setiap angka punya sumber | Provider, timestamp data (`as_of`), dan URL berita/filing ikut tersimpan. |
 | Data tidak ditebak | Data kosong/telat ditandai `missing`/`stale`. Tidak ada pengisian otomatis (no forward-fill). Data `stale` tidak pernah memicu sinyal. |
 | Semua tercatat | Event ditulis ke `logs/events-YYYYMMDD.jsonl` **dan** tabel `events` di database. |
-| Waktu | Disimpan dalam **UTC**, ditampilkan dalam **WIB (Asia/Jakarta)**. Jam bursa, hari libur, dan DST dari library kalender bursa — tidak di-hard-code. |
+| Waktu | Disimpan dalam **UTC**. Dashboard menampilkan waktu di **zona waktu browser pengguna** (dari pengaturan perangkat, tanpa izin lokasi), bisa diganti ke WIB/UTC di footer; laporan file & CLI memakai **WIB (Asia/Jakarta)**. Jam bursa, hari libur, dan DST dari library kalender bursa — tidak di-hard-code. |
 
 ## Arsitektur
 

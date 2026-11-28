@@ -140,12 +140,23 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
             return compact(v)
         return num(v, 2)
 
+    def local_time(dt):
+        """<time datetime=UTC> berisi teks WIB (cadangan). static/js/local-time.js mengubahnya ke zona
+        waktu browser pengguna. Penyimpanan tetap UTC; laporan file (.md/.html) tetap WIB."""
+        from markupsafe import Markup, escape
+
+        from aldef.core.timeutil import iso_utc
+
+        if dt is None:
+            return "-"
+        return Markup(f'<time class="lt" datetime="{escape(iso_utc(dt))}">{escape(fmt_display(dt, tz))}</time>')
+
     def wib_iso(v):
         from aldef.core.timeutil import parse_iso_utc
 
-        return fmt_display(parse_iso_utc(v), tz) if v else "-"
+        return local_time(parse_iso_utc(v)) if v else "-"
 
-    templates.env.filters.update(money=money, num=num, wib=lambda dt: fmt_display(dt, tz), pct=pct, compact=compact,
+    templates.env.filters.update(money=money, num=num, wib=local_time, pct=pct, compact=compact,
                                  smart=smart, wib_iso=wib_iso)
     templates.env.globals.update(disclaimer=DISCLAIMER, version=__version__, markets=MARKETS, statuses=STATUSES)
 

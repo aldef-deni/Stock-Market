@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/static/js/local-time.js" defer></script>
 <title>{% block title %}Aldef Market{% endblock %}</title>
 <style>
   :root { --bg:#f6f7f9; --panel:#fff; --fg:#1b2230; --muted:#5d6878; --line:#e2e6ec; --acc:#1f5fbf;
@@ -60,7 +61,11 @@
 </div></header>
 <main>
 {% block content %}{% endblock %}
-<p class="disc"><strong>{{ disclaimer }}</strong> · aldef {{ version }} · waktu dalam WIB</p>
+<p class="disc"><strong>{{ disclaimer }}</strong> · aldef {{ version }} ·
+  <label>Waktu: <select id="tz-mode" aria-label="Zona waktu tampilan" style="font-size:.85rem;padding:.1rem .3rem">
+    <option value="local">Lokal browser</option><option value="wib">WIB (Jakarta)</option><option value="utc">UTC</option>
+  </select></label> <span id="tz-label">WIB</span>
+  <noscript>(WIB — aktifkan JavaScript untuk zona waktu lokal)</noscript></p>
 </main>
 </body>
 </html>

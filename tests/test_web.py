@@ -166,3 +166,16 @@ def test_hasil_page(world):
     login(c)
     r = c.get("/hasil")
     assert r.status_code == 200 and "Paper trading" in r.text and "Backtest terakhir" in r.text
+
+
+def test_times_rendered_as_local_time_elements(world):
+    """Waktu dikirim sebagai <time datetime=UTC> (diubah ke zona browser oleh JS), teks cadangan WIB."""
+    import re as _re
+    _, _, c, _ = world
+    login(c)
+    html = c.get("/").text
+    m = _re.search(r'<time class="lt" datetime="(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)">([^<]+ WIB)</time>', html)
+    assert m, "elemen <time> tidak ditemukan"
+    assert 'src="/static/js/local-time.js"' in html and 'id="tz-mode"' in html
+    js = c.get("/static/js/local-time.js")
+    assert js.status_code == 200 and "resolvedOptions().timeZone" in js.text
