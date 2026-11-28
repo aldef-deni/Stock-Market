@@ -286,6 +286,9 @@ Lokal: `aldef web` → http://127.0.0.1:8000. Cek kesehatan: `GET /healthz`.
    pip install -e .
    aldef db upgrade && aldef db check
    ```
+   **Tanpa Terminal:** di halaman Setup Python App, isi *Configuration files* dengan
+   `requirements.txt` → **Run Pip Install**; lalu isi *Execute python script* dengan
+   `cpanel_setup.py` → **Run Script** (menjalankan `db upgrade` + `db check`).
 4. Klik **Restart** di Setup Python App → buka `https://market.aldef.tech/healthz`, lalu login.
 5. **Cron Jobs** → tiap 5 menit (`*/5 * * * *`):
    ```bash

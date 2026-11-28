@@ -1,0 +1,3 @@
+# Untuk tombol "Run Pip Install" di cPanel > Setup Python App (dijalankan dari folder project).
+# Sama dengan: pip install -e .   (semua dependency ada di pyproject.toml)
+-e .
