@@ -43,7 +43,11 @@ def check(
 ) -> RuleResult:
     """Bandingkan `value <op> threshold`. op: > >= < <= == != between in is."""
     value = _clean(value)
-    if value is None:
+    threshold = _clean(threshold)
+    threshold_missing = threshold is None and op in _OPS
+    if isinstance(threshold, (tuple, list)) and op == "between":
+        threshold_missing = any(t is None for t in threshold)
+    if value is None or threshold_missing:
         return RuleResult(
             rule=rule, passed=False, value=None, threshold=threshold, op=op,
             message=(message + " " if message else "") + "[data missing/stale]",

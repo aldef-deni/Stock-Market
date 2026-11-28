@@ -128,11 +128,84 @@ class Watchlist(Strict):
         return None
 
 
+# --- setups.yaml -------------------------------------------------------------
+class MinValueTraded(Strict):
+    USD: float = Field(ge=0)
+    IDR: float = Field(ge=0)
+
+    def for_currency(self, ccy: str) -> float:
+        return getattr(self, ccy)
+
+
+class BreakoutVolumeParams(Strict):
+    breakout_lookback: int = Field(20, ge=5)
+    volume_lookback: int = Field(20, ge=5)
+    min_volume_ratio: float = Field(1.5, gt=0)
+    trend_ema: int = Field(50, ge=5)
+    rsi_period: int = Field(14, ge=2)
+    rsi_max: float = Field(78, gt=0, le=100)
+    atr_period: int = Field(14, ge=2)
+    stop_atr_mult: float = Field(2.0, gt=0)
+    target_r_multiple: float = Field(2.5, gt=0)
+    liquidity_lookback: int = Field(20, ge=1)
+    min_avg_value_traded: MinValueTraded
+
+
+class PullbackEmaParams(Strict):
+    fast_ema: int = Field(20, ge=2)
+    trend_ema: int = Field(50, ge=5)
+    long_ema: int = Field(200, ge=20)
+    max_distance_atr: float = Field(1.0, gt=0)
+    rsi_period: int = Field(14, ge=2)
+    rsi_min: float = Field(40, ge=0, le=100)
+    rsi_max: float = Field(60, ge=0, le=100)
+    macd_fast: int = Field(12, ge=2)
+    macd_slow: int = Field(26, ge=3)
+    macd_signal: int = Field(9, ge=2)
+    atr_period: int = Field(14, ge=2)
+    stop_atr_mult: float = Field(1.5, gt=0)
+    target_r_multiple: float = Field(2.0, gt=0)
+    liquidity_lookback: int = Field(20, ge=1)
+    min_avg_value_traded: MinValueTraded
+
+
+SETUP_PARAM_MODELS: dict[str, type[Strict]] = {
+    "breakout_volume": BreakoutVolumeParams,
+    "pullback_ema": PullbackEmaParams,
+}
+
+
+class SetupDef(Strict):
+    type: Literal["breakout_volume", "pullback_ema"]
+    enabled: bool = True
+    markets: list[MarketCode] = list(MARKETS)
+    description: str = ""
+    params: BreakoutVolumeParams | PullbackEmaParams
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _params_by_type(cls, v, info):
+        t = info.data.get("type")
+        model = SETUP_PARAM_MODELS.get(t)
+        if model is None:
+            raise ValueError(f"type setup tidak dikenal: {t}")
+        return model.model_validate(v) if isinstance(v, dict) else v
+
+
+class Setups(Strict):
+    setups: dict[str, SetupDef]
+    watch_min_score: float = Field(70, ge=0, le=100)
+
+    def for_market(self, market: str) -> dict[str, SetupDef]:
+        return {k: s for k, s in self.setups.items() if s.enabled and market in s.markets}
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
     settings: Settings
     watchlist: Watchlist
+    setups: Setups
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -171,7 +244,7 @@ def _read_yaml(path: Path) -> dict:
     return data
 
 
-CONFIG_FILES = ("settings.yaml", "watchlist.yaml")
+CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -187,6 +260,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         root=root,
         settings=Settings.model_validate(raw["settings.yaml"]),
         watchlist=Watchlist.model_validate(raw["watchlist.yaml"]),
+        setups=Setups.model_validate(raw["setups.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
 

@@ -1,0 +1,51 @@
+# Definisi setup trading (rule-based). `type` menentukan logika di aldef/modules/trading.py,
+# `params` adalah ambang yang bisa diubah tanpa mengubah kode.
+# Aturan bertanda `required` wajib lulus agar setup "triggered".
+
+setups:
+  breakout_volume:
+    type: breakout_volume
+    enabled: true
+    markets: [NASDAQ, NYSE, IDX]
+    description: "Close menembus high tertinggi N hari sebelumnya dengan volume > 1,5x rata-rata"
+    params:
+      breakout_lookback: 20        # high tertinggi 20 bar sebelumnya
+      volume_lookback: 20
+      min_volume_ratio: 1.5        # volume hari ini >= 1,5x rata-rata 20 hari sebelumnya
+      trend_ema: 50                # close harus di atas EMA50
+      rsi_period: 14
+      rsi_max: 78                  # hindari yang sudah terlalu jenuh beli
+      atr_period: 14
+      stop_atr_mult: 2.0           # stop loss = entry - 2x ATR
+      target_r_multiple: 2.5       # target = entry + 2,5R
+      liquidity_lookback: 20
+      min_avg_value_traded:        # rata-rata nilai transaksi harian minimum
+        USD: 10000000              # USD 10 juta
+        IDR: 5000000000            # IDR 5 miliar
+
+  pullback_ema:
+    type: pullback_ema
+    enabled: true
+    markets: [NASDAQ, NYSE, IDX]
+    description: "Tren naik (EMA50 > EMA200), harga pullback ke dekat EMA20, RSI netral, MACD histogram membaik"
+    params:
+      fast_ema: 20
+      trend_ema: 50
+      long_ema: 200
+      max_distance_atr: 1.0        # |close - EMA20| <= 1x ATR
+      rsi_period: 14
+      rsi_min: 40
+      rsi_max: 60
+      macd_fast: 12
+      macd_slow: 26
+      macd_signal: 9
+      atr_period: 14
+      stop_atr_mult: 1.5
+      target_r_multiple: 2.0
+      liquidity_lookback: 20
+      min_avg_value_traded:
+        USD: 10000000
+        IDR: 5000000000
+
+# Ambang skor modul trading (0-100) untuk status WATCH bila setup belum triggered.
+watch_min_score: 70
