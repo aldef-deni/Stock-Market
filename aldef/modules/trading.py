@@ -2,7 +2,8 @@
 
 Setiap setup menghasilkan daftar RuleResult (nilai aktual vs ambang). Setup "triggered"
 hanya jika SEMUA aturan lulus, termasuk `data_fresh` — data stale/missing tidak pernah
-memicu sinyal. Skor trading = persentase aturan yang lulus (0–100).
+memicu sinyal. Skor trading (0–100) = persentase aturan SINYAL yang lulus; jika ada aturan
+gerbang (data/likuiditas/ATR) yang gagal, skor = 0.
 
 Entry referensi = close sesi terakhir yang sudah close (sinyal dievaluasi setelah close).
 Level harga mentah; pembulatan ke fraksi harga (tick) dilakukan modul risk.
@@ -155,12 +156,20 @@ def _pullback(bars: Bars, p: PullbackEmaParams, currency: str):
 
 _EVALUATORS = {"breakout_volume": _breakout, "pullback_ema": _pullback}
 
+# Aturan "gerbang" (kebersihan data & tradability). Wajib lulus; tidak ikut menaikkan skor,
+# supaya skor mencerminkan kedekatan dengan setup, bukan sekadar data yang lengkap.
+GATE_RULES = frozenset({"data_fresh", "enough_history", "liquidity_min", "atr_available"})
+
 
 def evaluate_setup(name: str, setup: SetupDef, bars: Bars, currency: str) -> TradeSignal:
     rules, vals, stop, target = _EVALUATORS[setup.type](bars, setup.params, currency)
-    passed = sum(r.passed for r in rules)
-    score = round(100.0 * passed / len(rules), 2) if rules else 0.0
-    triggered = passed == len(rules)
+    gates = [r for r in rules if r.rule in GATE_RULES]
+    signal_rules = [r for r in rules if r.rule not in GATE_RULES]
+    if not all(r.passed for r in gates) or not signal_rules:
+        score = 0.0
+    else:
+        score = round(100.0 * sum(r.passed for r in signal_rules) / len(signal_rules), 2)
+    triggered = all(r.passed for r in rules)
     entry = vals.get("close")
     return TradeSignal(
         ticker=bars.ticker, market=bars.market, currency=currency, setup=name, setup_type=setup.type,

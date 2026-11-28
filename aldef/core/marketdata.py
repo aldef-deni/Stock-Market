@@ -171,6 +171,18 @@ class MarketData:
             s = self.fx.daily_rates(name, now.date() - timedelta(days=days), now.date() + timedelta(days=1))
         except ProviderError as exc:
             self._log("provider_error", "WARNING", run_id=run_id, ticker=name, error=str(exc))
+            stored = repo.latest_fx_rate(self.engine, name)
+            if stored is not None:
+                # Fallback: kurs terakhir yang tersimpan, as_of asli dipertahankan, status dari umurnya.
+                age = (now.date() - stored["rate_date"]).days
+                fresh = Freshness.OK if age <= self.fx_max_days else Freshness.STALE
+                note = f"provider gagal; memakai kurs tersimpan {stored['rate_date']} ({stored['provider']})"
+                repo.record_fetch(self.engine, provider=provider, dataset="fx", ticker=name,
+                                  as_of=stored["as_of"], fetched_at=now, freshness=fresh.value, row_count=1,
+                                  note=note, run_id=run_id)
+                return empty, DataPoint(name=name, value=stored["rate"], freshness=fresh,
+                                        source=Source(provider=f"{stored['provider']} (database)",
+                                                      as_of=stored["as_of"], note=note))
             repo.record_fetch(self.engine, provider=provider, dataset="fx", ticker=name, as_of=None,
                               fetched_at=now, freshness="missing", row_count=0, note=str(exc), run_id=run_id)
             return empty, DataPoint.missing(name, provider, str(exc))

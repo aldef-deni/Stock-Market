@@ -352,6 +352,7 @@ class NewsConfig(Strict):
     enabled: bool = True
     lookback_hours: int = Field(72, ge=1)
     sentiment_enabled: bool = True
+    relevance_filter: bool = True
     feeds: dict[Literal["US", "ID"], list[FeedDef]] = {}
     edgar: EdgarDef = EdgarDef()
     idx_disclosure: IdxDisclosureDef = IdxDisclosureDef()
@@ -378,6 +379,31 @@ class PortfolioConfig(Strict):
     score: PortfolioScore = PortfolioScore()
 
 
+# --- scoring.yaml ------------------------------------------------------------
+class ScoreWeights(Strict):
+    market: float = Field(ge=0)
+    trading: float = Field(ge=0)
+    news: float = Field(ge=0)
+    portfolio: float = Field(ge=0)
+
+    @field_validator("portfolio")
+    @classmethod
+    def _nonzero(cls, v, info):
+        if v + sum(info.data.values()) <= 0:
+            raise ValueError("jumlah bobot harus > 0")
+        return v
+
+
+class ScoreThresholds(Strict):
+    buy_min_total: float = Field(65, ge=0, le=100)
+    watch_min_total: float = Field(55, ge=0, le=100)
+
+
+class ScoringConfig(Strict):
+    weights: ScoreWeights
+    thresholds: ScoreThresholds = ScoreThresholds()
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -388,6 +414,7 @@ class AppConfig(Strict):
     risk: RiskConfig
     news: NewsConfig
     portfolio: PortfolioConfig
+    scoring: ScoringConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -427,7 +454,7 @@ def _read_yaml(path: Path) -> dict:
 
 
 CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml", "news.yaml",
-                "portfolio.yaml")
+                "portfolio.yaml", "scoring.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -439,7 +466,7 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
     h = hashlib.sha256()
     for name in CONFIG_FILES:
         h.update((cfg_dir / name).read_bytes())
-    return AppConfig(
+    cfg = AppConfig(
         root=root,
         settings=Settings.model_validate(raw["settings.yaml"]),
         watchlist=Watchlist.model_validate(raw["watchlist.yaml"]),
@@ -448,8 +475,24 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         risk=RiskConfig.model_validate(raw["risk.yaml"]),
         news=NewsConfig.model_validate(raw["news.yaml"]),
         portfolio=PortfolioConfig.model_validate(raw["portfolio.yaml"]),
+        scoring=ScoringConfig.model_validate(raw["scoring.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
+    validate_cross(cfg)
+    return cfg
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def validate_cross(cfg: AppConfig) -> None:
+    """Validasi antar-file config."""
+    rr_min = cfg.risk.rules.min_reward_risk
+    for name, s in cfg.setups.setups.items():
+        if s.params.target_r_multiple < rr_min:
+            raise ConfigError(f"setups.{name}.target_r_multiple ({s.params.target_r_multiple}) < "
+                              f"risk.rules.min_reward_risk ({rr_min}): setup ini akan selalu BLOCK")
 
 
 def market_for_ticker(ticker: str, cfg: AppConfig | None = None) -> str:

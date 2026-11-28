@@ -3,6 +3,9 @@
 enabled: true
 lookback_hours: 72                 # hanya item dalam N jam terakhir yang dinilai
 sentiment_enabled: true
+# Feed RSS per-ticker sering berisi berita sektor/umum. Jika aktif, item RSS hanya dinilai bila
+# judul/ringkasan menyebut ticker atau nama perusahaan. Filing resmi selalu dianggap relevan.
+relevance_filter: true
 
 # Feed RSS per wilayah. {ticker} diganti dengan ticker (IDX: dengan akhiran .JK).
 # Feed ini tidak resmi dan bisa berubah/berhenti sewaktu-waktu.

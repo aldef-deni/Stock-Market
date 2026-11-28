@@ -151,3 +151,21 @@ def test_fx_upsert_same_day(tmp_path, engine):
     m.usdidr()
     rows = engine.connect().execute(sa.select(schema.fx_rates)).all()
     assert len(rows) == 1 and rows[0].rate == 16_100
+
+
+def test_usdidr_falls_back_to_stored_rate(tmp_path, engine):
+    m = md(tmp_path, FakePriceProvider(), fx=FakeFxProvider(_fx_series(date(2026, 11, 30), 16_200)), engine=engine)
+    m.usdidr()
+    m.fx = FakeFxProvider(fail=True)
+    dp = m.usdidr()
+    assert dp.usable and dp.value == 16_200
+    assert "database" in dp.source.provider and "kurs tersimpan" in dp.source.note
+    assert dp.source.as_of == datetime(2026, 11, 30, tzinfo=UTC)
+
+
+def test_usdidr_stored_rate_too_old_is_stale(tmp_path, engine):
+    m = md(tmp_path, FakePriceProvider(), fx=FakeFxProvider(_fx_series(date(2026, 11, 20))), engine=engine,
+           fx_max_days=3)
+    m.usdidr()
+    m.fx = FakeFxProvider(fail=True)
+    assert m.usdidr().freshness == Freshness.STALE

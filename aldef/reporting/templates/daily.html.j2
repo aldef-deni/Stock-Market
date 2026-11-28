@@ -1,0 +1,138 @@
+{% macro rule_value(r) %}{{ r.value | num(4) }}{% if r.op and r.op != "is" %} {{ r.op }} {{ r.threshold | num(4) }}{% endif %}{% endmacro %}
+{% macro badge(v) %}<span class="b b-{{ v | lower }}">{{ v }}</span>{% endmacro %}
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laporan {{ run.market }} {{ run.job }}</title>
+<style>
+  :root { --bg:#fff; --fg:#1d2330; --muted:#5f6b7a; --line:#e3e7ee; --card:#f7f9fc;
+          --ok:#127a3e; --bad:#b3261e; --warn:#8a5a00; --acc:#1f5fbf; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12151b; --fg:#e7ebf2; --muted:#9aa5b4; --line:#2a313c;
+          --card:#1a1f27; --ok:#5bd38a; --bad:#ff7a70; --warn:#f0b54a; --acc:#7fb0ff; } }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+         margin:0 auto; max-width:1200px; padding:16px; }
+  h1 { font-size:1.45rem; margin:.2rem 0 .4rem } h2 { font-size:1.15rem; margin:1.8rem 0 .6rem;
+       border-bottom:1px solid var(--line); padding-bottom:.3rem } h3 { font-size:1rem; margin:1.2rem 0 .3rem }
+  .muted { color:var(--muted) } .disc { background:var(--card); border-left:4px solid var(--warn);
+           padding:.6rem .8rem; margin:.8rem 0 }
+  .wrap { overflow-x:auto } table { border-collapse:collapse; width:100%; font-size:.88rem;
+          font-variant-numeric:tabular-nums } th, td { border-bottom:1px solid var(--line); padding:.35rem .5rem;
+          text-align:left; vertical-align:top; white-space:nowrap } th { color:var(--muted); font-weight:600 }
+  td.wrapc { white-space:normal } .ok { color:var(--ok) } .bad { color:var(--bad) }
+  .b { display:inline-block; padding:0 .45rem; border-radius:4px; font-size:.78rem; font-weight:600;
+       border:1px solid currentColor } .b-buy, .b-pass, .b-approved, .b-risk_on { color:var(--ok) }
+  .b-sell, .b-block, .b-blocked, .b-rejected, .b-risk_off { color:var(--bad) }
+  .b-watch, .b-pending, .b-neutral, .b-unknown, .b-hold { color:var(--warn) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.7rem .9rem; margin:.7rem 0 }
+  ul { margin:.3rem 0; padding-left:1.2rem } code { font-size:.85em } a { color:var(--acc) }
+</style>
+</head>
+<body>
+<h1>Laporan {{ run.market }} — {{ run.job }}</h1>
+<div class="muted">{{ wib(run.started_at) }} · Run <code>{{ run.run_id }}</code> · config <code>{{ cfg.config_hash }}</code> · aldef {{ version }} · waktu WIB (disimpan UTC)</div>
+<div class="disc"><strong>{{ disclaimer }}</strong></div>
+
+<h2>Ringkasan</h2>
+<ul>
+{% if run.regime %}<li>Regime pasar: {{ badge(run.regime.regime.value) }} skor {{ run.regime.score | num(1) }} — {{ run.regime.reason }}</li>{% endif %}
+{% if run.usdidr %}<li>USD/IDR: {{ run.usdidr.value | num(2) }} · {{ run.usdidr.source.provider }} · {{ wib(run.usdidr.source.as_of) }} · status <code>{{ run.usdidr.freshness.value }}</code></li>{% endif %}
+<li>Rekomendasi: {{ recs | length }} — PENDING {{ recs | selectattr("rec.status.value", "equalto", "PENDING") | list | length }}, BLOCKED {{ recs | selectattr("rec.status.value", "equalto", "BLOCKED") | list | length }}</li>
+{% if run.errors %}<li class="bad">Error: {{ run.errors | length }}</li>{% endif %}
+</ul>
+
+{% if run.regime %}
+<h2>Kondisi pasar</h2>
+<div class="wrap"><table>
+<tr><th>Aturan</th><th>Hasil</th><th>Nilai vs ambang</th><th>Sumber</th><th>Waktu data</th></tr>
+{% for r in run.regime.rules %}
+<tr><td><code>{{ r.rule }}</code></td><td class="{{ 'ok' if r.passed else 'bad' }}">{{ "lulus" if r.passed else "gagal" }}</td>
+<td>{{ rule_value(r) }}</td><td>{{ r.source or "-" }}</td><td>{{ wib(r.as_of) }}</td></tr>
+{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Rekomendasi</h2>
+{% if recs %}
+<div class="wrap"><table>
+<tr><th>Ticker</th><th>Action</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>Max loss</th><th>Max loss IDR</th><th>R:R</th><th>Skor</th><th>Risk</th><th>Status</th></tr>
+{% for x in recs %}{% set r = x.rec %}
+<tr><td><strong>{{ r.ticker }}</strong></td><td>{{ badge(r.action.value) }}</td><td>{{ r.setup or "-" }}</td>
+<td>{{ r.entry | money(r.currency) }}</td><td>{{ r.stop_loss | money(r.currency) }}</td><td>{{ r.target | money(r.currency) }}</td>
+<td>{{ r.quantity }} {{ r.unit }}</td><td>{{ r.max_loss | money(r.currency) }}</td><td>{{ r.max_loss_idr | money("IDR") }}</td>
+<td>{{ r.reward_risk | num(2) }}</td><td>{{ r.scores.total | num(1) }}</td><td>{{ badge(r.risk_verdict.value) }}</td><td>{{ badge(r.status.value) }}</td></tr>
+{% endfor %}
+</table></div>
+
+{% for x in recs %}{% set r = x.rec %}
+<div class="card">
+<h3>{{ r.ticker }} — {{ badge(r.action.value) }} {{ badge(r.status.value) }}</h3>
+<div class="muted">ID <code>{{ x.id }}</code> · data {{ r.data_freshness.provider }} {{ wib(r.data_freshness.as_of) }} (<code>{{ r.data_freshness.status.value }}</code>)</div>
+<div>Skor: market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }} · news {{ r.scores.news | num(1) }} · portfolio {{ r.scores.portfolio | num(1) }} · <strong>total {{ r.scores.total | num(1) }}</strong></div>
+{% if x.risk_failed %}
+<div class="bad"><strong>Risk BLOCK karena:</strong></div>
+<ul>{% for f in x.risk_failed %}<li><code>{{ f.rule }}</code> — {{ rule_value(f) }} — {{ f.message }}</li>{% endfor %}</ul>
+{% else %}<div class="ok">Risk: semua {{ x.risk_passed | length }} aturan lulus</div>{% endif %}
+{% if r.rules_failed %}<div>Aturan gagal:</div>
+<ul>{% for f in r.rules_failed %}<li><code>{{ f.rule }}</code> — {{ rule_value(f) }}{% if f.message %} — {{ f.message }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+<div class="muted">Aturan lulus: {% for p in r.rules_passed %}<code>{{ p.rule }}</code>{{ ", " if not loop.last }}{% endfor %}</div>
+{% if x.news_sources %}<div>Berita/filing:</div>
+<ul>{% for s in x.news_sources[:8] %}<li><a href="{{ s.url }}" rel="noopener noreferrer">{{ s.provider }}</a> · {{ wib(s.as_of) }}{% if s.note %} · tag: {{ s.note }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endfor %}
+{% else %}<p>Tidak ada rekomendasi pada run ini.</p>{% endif %}
+
+<h2>Portfolio ({{ run.market }})</h2>
+{% if run.portfolio_note %}<p class="muted">{{ run.portfolio_note }}</p>{% endif %}
+{% if positions %}
+<div class="wrap"><table>
+<tr><th>Ticker</th><th>Qty</th><th>Avg</th><th>Harga terakhir</th><th>Status data</th><th>P/L</th><th>P/L %</th><th>P/L IDR</th><th>Sinyal</th></tr>
+{% for pv in positions %}{% set ex = (run.tickers | selectattr("ticker", "equalto", pv.ticker) | first) %}
+<tr><td>{{ pv.ticker }}</td><td>{{ pv.position.quantity }} {{ pv.position.unit }}</td><td>{{ pv.position.avg_price | money(pv.currency) }}</td>
+<td>{{ pv.last_price.value | money(pv.currency) }}</td><td>{{ pv.last_price.freshness.value }}</td>
+<td class="{{ 'ok' if (pv.pnl or 0) >= 0 else 'bad' }}">{{ pv.pnl | money(pv.currency) }}</td><td>{{ pv.pnl_pct | num(2) }}</td>
+<td>{{ pv.pnl_idr | money("IDR") }}</td><td>{{ badge(ex.exit.action.value) if ex and ex.exit else "-" }}</td></tr>
+{% endfor %}
+</table></div>
+{% if run.snapshot.notes %}<p class="muted">Catatan: {{ run.snapshot.notes | join("; ") }}</p>{% endif %}
+{% else %}<p>Tidak ada posisi di pasar ini.</p>{% endif %}
+
+{% if run.dividends %}
+<h2>Dividen mendatang</h2>
+<div class="wrap"><table><tr><th>Ticker</th><th>Ex-date</th><th>Pembayaran</th><th>Per lembar</th><th>Sumber</th></tr>
+{% for d in run.dividends %}<tr><td>{{ d.ticker }}</td><td>{{ d.ex_date }}</td><td>{{ d.pay_date or "-" }}</td><td>{{ d.amount_per_share | money(d.currency) }}</td><td>{{ d.source }}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+{% if run.ipos or run.ipo_error %}
+<h2>IPO &amp; listing baru</h2>
+{% if run.ipo_error %}<p class="muted">Kalender IPO tidak tersedia: {{ run.ipo_error }}</p>{% endif %}
+{% if run.ipos %}
+<div class="wrap"><table><tr><th>Ticker</th><th>Perusahaan</th><th>Listing</th><th>Harga penawaran</th><th>Ret H1 %</th><th>Ret H5 %</th><th>Ret H20 %</th><th>Avg volume</th><th>Catatan</th></tr>
+{% for s in run.ipos %}<tr><td>{{ s.record.ticker }}</td><td class="wrapc">{{ s.record.company or "-" }}</td><td>{{ s.record.listing_date or "-" }}</td>
+<td>{{ s.record.offer_price | money(currency) }}</td><td>{{ s.ret_d1 | num(2) }}</td><td>{{ s.ret_d5 | num(2) }}</td><td>{{ s.ret_d20 | num(2) }}</td>
+<td>{{ s.avg_volume | num(0) }}</td><td class="wrapc">{{ s.note or s.record.status }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted">Sumber: {{ run.ipos[0].record.source }}</p>
+{% endif %}
+{% endif %}
+
+{% if no_rec %}
+<h2>Watchlist tanpa rekomendasi</h2>
+<div class="wrap"><table><tr><th>Ticker</th><th>Setup terbaik</th><th>Skor trading</th><th>Aturan gagal</th></tr>
+{% for t in no_rec %}<tr><td>{{ t.ticker }}</td><td>{{ t.best.setup if t.best else "-" }}</td><td>{{ (t.best.score if t.best else None) | num(1) }}</td>
+<td class="wrapc">{{ (t.best.rules_failed | map(attribute="rule") | join(", ")) if t.best else "-" }}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Kualitas data</h2>
+{% if data_issues %}
+<div class="wrap"><table><tr><th>Item</th><th>Status</th><th>Catatan</th></tr>
+{% for d in data_issues %}<tr><td>{{ d.ticker }}</td><td class="bad">{{ d.status }}</td><td class="wrapc">{{ d.note }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="ok">Semua data fresh.</p>{% endif %}
+
+<p class="disc">{{ disclaimer }}</p>
+</body>
+</html>

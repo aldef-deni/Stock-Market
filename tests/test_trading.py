@@ -138,3 +138,18 @@ def test_best_signal_prefers_triggered(setups):
     best = trading.best_signal(sigs)
     assert best.setup == "breakout_volume" and best.triggered
     assert trading.best_signal([]) is None
+
+
+def test_gate_failure_zeroes_score(setups):
+    sig = trading.evaluate_setup("breakout_volume", setups["breakout_volume"],
+                                 bars_of(breakout_frame(), Freshness.STALE), "USD")
+    assert sig.score == 0.0
+
+
+def test_score_counts_only_signal_rules(setups):
+    # tanpa breakout & volume rendah: 2 dari 4 aturan sinyal lulus → 50, bukan 75
+    sig = trading.evaluate_setup("breakout_volume", setups["breakout_volume"],
+                                 bars_of(breakout_frame(volume_mult=1.0, jump=0.97)), "USD")
+    failed = {r.rule for r in sig.rules_failed}
+    assert failed == {"close_above_prior_high", "volume_ratio_min"}
+    assert sig.score == 50.0

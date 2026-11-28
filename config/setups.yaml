@@ -41,11 +41,15 @@ setups:
       macd_signal: 9
       atr_period: 14
       stop_atr_mult: 1.5
-      target_r_multiple: 2.0
+      target_r_multiple: 2.2       # > min_reward_risk (risk.yaml) agar tetap lolos setelah pembulatan tick
       liquidity_lookback: 20
       min_avg_value_traded:
         USD: 10000000
         IDR: 5000000000
 
 # Ambang skor modul trading (0-100) untuk status WATCH bila setup belum triggered.
+# Skor = % aturan SINYAL yang lulus (aturan gerbang data_fresh/enough_history/liquidity_min/
+# atr_available wajib lulus dan tidak ikut dihitung).
 watch_min_score: 70
+# Catatan: target_r_multiple tiap setup wajib >= rules.min_reward_risk di risk.yaml
+# (dicek saat config dimuat).

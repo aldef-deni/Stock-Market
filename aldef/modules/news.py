@@ -37,6 +37,42 @@ def tag_text(text: str, tags: dict[str, list[str]]) -> list[str]:
     return sorted(tag for tag, words in tags.items() if any(_pattern(w).search(text) for w in words))
 
 
+_NAME_SUFFIXES = re.compile(
+    r"\b(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|holdings?|group|tbk|pt|persero|"
+    r"the|class [a-z]|common stock|ordinary shares?)\b\.?", re.IGNORECASE)
+_GENERIC_WORDS = {"bank", "indonesia", "international", "global", "american", "united", "national", "first",
+                  "general", "energy", "resources", "technologies", "technology", "financial", "capital",
+                  "industries", "sukses", "makmur", "tambang", "aneka"}
+
+
+def aliases_for(ticker: str, name: str | None) -> list[str]:
+    """Alias untuk filter relevansi: ticker dasar + nama perusahaan bersih + kata pertama yang khas."""
+    base = ticker.upper().removesuffix(".JK").replace("-", ".")
+    out = [base]
+    if name:
+        clean = re.sub(r"\(.*?\)", " ", name)
+        clean = _NAME_SUFFIXES.sub(" ", clean)
+        clean = re.sub(r"[,\.]", " ", clean)
+        clean = re.sub(r"\s+", " ", clean).strip(" -&")
+        if len(clean) >= 3:
+            out.append(clean)
+        first = clean.split(" ")[0] if clean else ""
+        if len(first) >= 4 and first.lower() not in _GENERIC_WORDS:
+            out.append(first)
+    return list(dict.fromkeys(out))
+
+
+def is_relevant(text: str, aliases: list[str]) -> bool:
+    for a in aliases:
+        if a.isupper() and len(a) <= 5:
+            # ticker: wajib huruf besar persis (hindari 'V', 'KO' cocok dengan kata biasa)
+            if re.search(r"(?<![\w$])\$?" + re.escape(a) + r"(?!\w)", text):
+                return True
+        elif _pattern(a).search(text):
+            return True
+    return False
+
+
 def sentiment_points(text: str, positive: list[str], negative: list[str]) -> int:
     pos = sum(len(_pattern(w).findall(text)) for w in positive)
     neg = sum(len(_pattern(w).findall(text)) for w in negative)
@@ -66,15 +102,16 @@ class NewsAssessment:
 
 
 def assess(ticker: str, market: str, results: dict[str, list[NewsItem] | Exception], cfg: NewsConfig,
-           now: datetime) -> NewsAssessment:
+           now: datetime, aliases: list[str] | None = None) -> NewsAssessment:
     """Fungsi murni: hasil per sumber (list item atau Exception) → penilaian."""
     cutoff = now - timedelta(hours=cfg.lookback_hours)
     ok_sources = [name for name, r in results.items() if not isinstance(r, Exception)]
     errors = [f"{name}: {r}" for name, r in results.items() if isinstance(r, Exception)]
+    use_filter = cfg.relevance_filter and bool(aliases)
 
     seen: set[str] = set()
     scored: list[ScoredItem] = []
-    undated = 0
+    undated = irrelevant = 0
     for name in ok_sources:
         for it in results[name]:
             if it.url in seen:
@@ -86,6 +123,9 @@ def assess(ticker: str, market: str, results: dict[str, list[NewsItem] | Excepti
             if it.published_at < cutoff:
                 continue
             text = f"{it.title} {it.summary}"
+            if use_filter and it.kind != "filing" and not is_relevant(text, aliases):
+                irrelevant += 1
+                continue
             tags = sorted(set(tag_text(text, cfg.tags)) | set(it.tags))
             sent = sentiment_points(text, cfg.sentiment.positive, cfg.sentiment.negative) \
                 if cfg.sentiment_enabled else None
@@ -112,9 +152,10 @@ def assess(ticker: str, market: str, results: dict[str, list[NewsItem] | Excepti
         score = max(0.0, min(100.0, cfg.score.neutral + cfg.score.per_point * net))
 
     freshness = Freshness.OK if ok_sources else Freshness.MISSING
+    filt = f"; {irrelevant} item tidak menyebut {aliases} diabaikan" if use_filter and irrelevant else ""
     rules = [
         check("news_sources_available", len(ok_sources), ">=", 1,
-              message=f"sumber berhasil: {ok_sources or '-'}; gagal: {len(errors)}"),
+              message=f"sumber berhasil: {ok_sources or '-'}; gagal: {len(errors)}{filt}"),
         flag("no_official_suspension", suspended is not True,
              value=[s.item.url for s in official_susp] or suspended,
              message="tidak ada suspensi/delisting dari sumber resmi" if suspended is not None
@@ -189,7 +230,7 @@ def save_items(engine: Engine | None, items: list[ScoredItem]) -> None:
 
 def gather_and_assess(ticker: str, market: str, cfg: NewsConfig, providers: list[NewsProvider], *,
                       engine: Engine | None = None, events=None, run_id: str | None = None,
-                      now: datetime | None = None) -> NewsAssessment:
+                      now: datetime | None = None, aliases: list[str] | None = None) -> NewsAssessment:
     now = now or utcnow()
     results: dict[str, list[NewsItem] | Exception] = {}
     for p in providers:
@@ -200,7 +241,7 @@ def gather_and_assess(ticker: str, market: str, cfg: NewsConfig, providers: list
             if events:
                 events.log("news_source_error", "WARNING", run_id=run_id, ticker=ticker, source=p.name,
                            error=str(exc))
-    a = assess(ticker, market, results, cfg, now)
+    a = assess(ticker, market, results, cfg, now, aliases)
     save_items(engine, a.items)
     for name, r in results.items():
         repo.record_fetch(engine, provider=name, dataset="news", ticker=ticker, as_of=now, fetched_at=now,

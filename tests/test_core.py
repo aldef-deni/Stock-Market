@@ -133,3 +133,13 @@ def test_recommendation_json_format():
 def test_recommendation_rejects_naive_datetime():
     with pytest.raises((ValidationError, NaiveDatetimeError)):
         _rec(created_at=datetime(2026, 11, 28, 9, 0))
+
+
+def test_cross_validation_target_below_min_rr(cfg):
+    from aldef.core.config import ConfigError, validate_cross
+
+    s = cfg.setups.setups["pullback_ema"]
+    bad = s.model_copy(update={"params": s.params.model_copy(update={"target_r_multiple": 1.5})})
+    cfg2 = cfg.model_copy(update={"setups": cfg.setups.model_copy(update={"setups": {"pullback_ema": bad}})})
+    with pytest.raises(ConfigError, match="selalu BLOCK"):
+        validate_cross(cfg2)

@@ -1,0 +1,12 @@
+# Penggabungan skor modul (masing-masing 0-100) menjadi skor total tertimbang.
+# total = Σ(bobot × skor) / Σ bobot
+
+weights:
+  market: 0.25
+  trading: 0.45
+  news: 0.15
+  portfolio: 0.15
+
+thresholds:
+  buy_min_total: 65        # setup triggered DAN total >= 65 → BUY
+  watch_min_total: 55      # selain itu, WATCH jika total >= 55 DAN skor trading >= watch_min_score (setups.yaml)

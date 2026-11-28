@@ -1,19 +1,207 @@
-"""CLI `aldef`. Perintah analisa (run/analyze) ditambahkan di langkah berikutnya."""
+"""CLI `aldef` — rule-based, tanpa AI, tanpa eksekusi order. Alat bantu riset, bukan saran keuangan."""
 
 from __future__ import annotations
 
+import json
+import sys
 from datetime import timedelta
 
 import typer
 
 from aldef.core.calendars import for_market
-from aldef.core.config import MARKETS, load_config
+from aldef.core.config import MARKETS, load_config, market_for_ticker
 from aldef.core.timeutil import fmt_display, utcnow
 
-app = typer.Typer(help="Aldef Market Reader — rule-based, tanpa AI. Alat bantu riset, bukan saran keuangan.",
-                  no_args_is_help=True)
+app = typer.Typer(help="Aldef Market Reader - rule-based, tanpa AI. Alat bantu riset, bukan saran keuangan.",
+                  no_args_is_help=True, pretty_exceptions_enable=False)
 db_app = typer.Typer(help="Database (MySQL) & migrasi")
+symbols_app = typer.Typer(help="Daftar simbol/emiten")
 app.add_typer(db_app, name="db")
+app.add_typer(symbols_app, name="symbols")
+
+# Konsol Windows sering bukan UTF-8; paksa agar karakter seperti '—' tidak rusak/crash.
+for stream in (sys.stdout, sys.stderr):
+    try:
+        stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
+@app.callback()
+def _main(verbose: bool = typer.Option(False, "--verbose", "-v", help="Tampilkan log event di konsol")):
+    """Semua event tetap dicatat lengkap di logs/*.jsonl dan tabel events."""
+    import logging
+
+    logging.basicConfig(level=logging.INFO if verbose else logging.ERROR,
+                        format="%(levelname)s %(name)s: %(message)s")
+    if not verbose:
+        for name in ("yfinance", "peewee", "urllib3"):
+            logging.getLogger(name).setLevel(logging.CRITICAL)
+
+
+def _market_opt(m: str) -> str:
+    m = m.upper()
+    if m not in MARKETS:
+        raise typer.BadParameter(f"market harus salah satu dari {MARKETS}")
+    return m
+
+
+def _services(cfg, no_db: bool):
+    from aldef.pipeline.factory import SchemaOutdated, build_services
+
+    try:
+        return build_services(cfg, use_db=not no_db)
+    except (RuntimeError, SchemaOutdated) as exc:
+        typer.secho(f"Database: {exc}\nGunakan --no-db untuk menjalankan tanpa menyimpan ke database.",
+                    fg="red", err=True)
+        raise typer.Exit(2)
+
+
+def _print_run(run, cfg):
+    tz = cfg.settings.app.display_timezone
+    typer.echo(f"Run {run.run_id}  ({fmt_display(run.started_at, tz)})")
+    if run.regime:
+        typer.echo(f"Regime {run.market}: {run.regime.regime.value} (skor {run.regime.score}) - {run.regime.reason}")
+    if run.usdidr is not None:
+        typer.echo(f"USD/IDR: {run.usdidr.value} [{run.usdidr.freshness.value}]")
+    for t in run.tickers:
+        r = t.recommendation
+        if t.error:
+            typer.secho(f"  {t.ticker:9} ERROR {t.error}", fg="red")
+        elif r is not None:
+            failed = [x.rule for x in r.risk_reasons if not x.passed]
+            color = "green" if r.status.value == "PENDING" else "yellow"
+            typer.secho(f"  {t.ticker:9} {r.action.value:5} {r.setup or '-':16} total={r.scores.total:5.1f} "
+                        f"risk={r.risk_verdict.value:5} status={r.status.value:8} id={t.stored_id or r.id}"
+                        + (f"  blokir: {', '.join(failed)}" if failed else ""), fg=color)
+        elif t.exit is not None:
+            typer.echo(f"  {t.ticker:9} {t.exit.action.value} (posisi dimiliki)")
+        elif t.best is not None:
+            typer.echo(f"  {t.ticker:9} -     {t.best.setup:16} trading={t.best.score:5.1f} "
+                       f"gagal: {', '.join(r.rule for r in t.best.rules_failed)}")
+    for p in run.report_paths:
+        typer.echo(f"Laporan: {p}")
+    if run.errors:
+        typer.secho(f"{len(run.errors)} error — lihat logs/", fg="red")
+
+
+@app.command("run")
+def run_cmd(market: str = typer.Option(..., "--market", "-m", help="NASDAQ | NYSE | IDX"),
+            job: str = typer.Option("premarket", "--job", "-j", help="premarket | intraday | postclose"),
+            full_scan: bool = typer.Option(False, "--full-scan", help="Scan seluruh daftar simbol (lambat)"),
+            limit: int = typer.Option(0, "--limit", help="Batasi jumlah simbol saat full scan (0 = semua)"),
+            no_db: bool = typer.Option(False, "--no-db", help="Jangan simpan ke database")):
+    """Jalankan pipeline untuk satu pasar & job."""
+    from aldef.pipeline.runner import run_market
+
+    cfg = load_config()
+    market = _market_opt(market)
+    if job not in ("premarket", "intraday", "postclose"):
+        raise typer.BadParameter("job harus premarket | intraday | postclose")
+    svc = _services(cfg, no_db)
+    tickers = None
+    if full_scan:
+        tickers = _universe(cfg, market)
+        if limit:
+            tickers = tickers[:limit]
+        typer.echo(f"Full scan {market}: {len(tickers)} simbol (jeda {cfg.settings.providers.request_pause_seconds}s/req)")
+    run = run_market(svc, market, job, tickers=tickers)
+    _print_run(run, cfg)
+
+
+def _universe(cfg, market: str) -> list[str]:
+    if market == "IDX":
+        from aldef.providers.idx_symbols import IdxCsvSymbols
+
+        return IdxCsvSymbols(cfg.data_dir / "idx_emiten.csv").symbols("IDX")["ticker"].tolist()
+    from aldef.providers.nasdaqtrader import NasdaqTraderSymbols
+
+    df = NasdaqTraderSymbols().symbols(market)
+    return df[~df["is_etf"]]["ticker"].tolist()
+
+
+def _detect_market(cfg, ticker: str) -> str:
+    try:
+        return market_for_ticker(ticker, cfg)
+    except LookupError:
+        from aldef.providers.nasdaqtrader import NasdaqTraderSymbols
+
+        typer.echo(f"{ticker} tidak ada di watchlist; mencari di daftar simbol Nasdaq Trader...")
+        src = NasdaqTraderSymbols()
+        for m in ("NASDAQ", "NYSE"):
+            if ticker in set(src.symbols(m)["ticker"]):
+                return m
+        raise typer.BadParameter(f"Pasar untuk {ticker} tidak ditemukan; gunakan --market")
+
+
+@app.command("analyze")
+def analyze_cmd(ticker: str = typer.Option(..., "--ticker", "-t", help="mis. AAPL atau BBRI.JK"),
+                market: str = typer.Option(None, "--market", "-m", help="Opsional; otomatis dari ticker"),
+                as_json: bool = typer.Option(False, "--json", help="Cetak rekomendasi dalam JSON"),
+                no_db: bool = typer.Option(False, "--no-db", help="Jangan simpan ke database")):
+    """Analisa satu ticker (pipeline penuh) dan tulis laporan."""
+    from aldef.pipeline.runner import analyze_single
+
+    cfg = load_config()
+    ticker = ticker.upper()
+    market = _market_opt(market) if market else _detect_market(cfg, ticker)
+    svc = _services(cfg, no_db)
+    run = analyze_single(svc, ticker, market)
+    if as_json:
+        recs = []
+        for t in run.tickers:
+            if t.recommendation is None:
+                continue
+            d = t.recommendation.to_json_dict()
+            if t.stored_id and not t.created:
+                d["id"] = t.stored_id
+                typer.secho(f"Catatan: rekomendasi untuk sesi data ini sudah ada sebagai {t.stored_id}; "
+                            f"isi di database tidak diubah.", fg="yellow", err=True)
+            recs.append(d)
+        typer.echo(json.dumps(recs[0] if len(recs) == 1 else recs, indent=2, ensure_ascii=False))
+    else:
+        _print_run(run, cfg)
+
+
+@app.command("recs")
+def recs_cmd(status: str = typer.Option(None, "--status", "-s", help="PENDING | APPROVED | REJECTED | BLOCKED"),
+             market: str = typer.Option(None, "--market", "-m"),
+             limit: int = typer.Option(30, "--limit")):
+    """Daftar rekomendasi di database."""
+    from aldef.core import repo
+
+    cfg = load_config()
+    svc = _services(cfg, False)
+    rows = repo.list_recommendations(svc.engine, status=status.upper() if status else None,
+                                     market=_market_opt(market) if market else None, limit=limit)
+    tz = cfg.settings.app.display_timezone
+    for r in rows:
+        typer.echo(f"{r['id']:38} {fmt_display(r['created_at'], tz)}  {r['market']:6} {r['ticker']:9} "
+                   f"{r['action']:5} {r['status']:8} risk={r['risk_verdict']:5} total={r['total_score']}")
+    if not rows:
+        typer.echo("Tidak ada rekomendasi.")
+
+
+@app.command("decide")
+def decide_cmd(rec_id: str = typer.Argument(..., help="ID rekomendasi"),
+               decision: str = typer.Argument(..., help="approve | reject"),
+               note: str = typer.Option(None, "--note", help="Catatan keputusan")):
+    """Owner approval lewat CLI (PENDING → APPROVED/REJECTED). Tidak mengirim order ke broker."""
+    from aldef.core import repo
+
+    mapping = {"approve": "APPROVED", "approved": "APPROVED", "reject": "REJECTED", "rejected": "REJECTED"}
+    if decision.lower() not in mapping:
+        raise typer.BadParameter("keputusan harus approve atau reject")
+    cfg = load_config()
+    svc = _services(cfg, False)
+    try:
+        out = repo.decide(svc.engine, rec_id, mapping[decision.lower()], channel="cli", decided_at=utcnow(),
+                          actor="owner", note=note)
+    except repo.DecisionError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1)
+    svc.events.log("decision", rec_id=rec_id, decision=out["status"], channel="cli", note=note)
+    typer.secho(f"{rec_id} → {out['status']}", fg="green")
 
 
 @app.command("config-check")
@@ -23,7 +211,9 @@ def config_check():
     typer.echo(f"Config OK (hash {cfg.config_hash})")
     for m in MARKETS:
         typer.echo(f"  {m}: {len(cfg.watchlist.for_market(m))} ticker watchlist, "
-                   f"kalender {cfg.settings.markets[m].calendar}")
+                   f"kalender {cfg.settings.markets[m].calendar}, setup {list(cfg.setups.for_market(m))}")
+    typer.echo(f"  Modal: mode {cfg.risk.capital.mode}, risiko per trade "
+               f"{ {m: cfg.risk.markets[m].max_loss_per_trade_pct for m in MARKETS} }%")
 
 
 @app.command("calendar")
@@ -31,21 +221,46 @@ def calendar(market: str = typer.Option(..., "--market", "-m", help="NASDAQ | NY
              days: int = typer.Option(5, help="Jumlah sesi ke depan")):
     """Tampilkan sesi bursa berikutnya beserta jadwal job (dalam WIB)."""
     cfg = load_config()
-    market = market.upper()
+    market = _market_opt(market)
     cal = for_market(market, cfg.settings)
     tz = cfg.settings.app.display_timezone
     jobs = cfg.settings.jobs
     at = utcnow()
-    typer.echo(f"{market} ({cal.code}) - sekarang {fmt_display(at, tz)}, "
-               f"{'BUKA' if cal.is_open(at) else 'tutup'}")
-    shown = 0
-    while shown < days:
+    typer.echo(f"{market} ({cal.code}) - sekarang {fmt_display(at, tz)}, {'BUKA' if cal.is_open(at) else 'tutup'}")
+    for _ in range(days):
         st = cal.next_session(at)
         jt = cal.job_times(st.session, jobs.premarket.minutes_before_open, jobs.postclose.minutes_after_close)
         typer.echo(f"  {st.session}  open {fmt_display(st.open_utc, tz)}  close {fmt_display(st.close_utc, tz)}"
                    f"  | premarket {fmt_display(jt['premarket'], tz)}  postclose {fmt_display(jt['postclose'], tz)}")
         at = st.close_utc + timedelta(minutes=1)
-        shown += 1
+
+
+@symbols_app.command("update")
+def symbols_update(market: str = typer.Option(..., "--market", "-m")):
+    """Perbarui tabel instruments dari Nasdaq Trader (AS) atau data/idx_emiten.csv (IDX)."""
+    from aldef.core import repo
+
+    cfg = load_config()
+    market = _market_opt(market)
+    svc = _services(cfg, False)
+    now = utcnow()
+    if market == "IDX":
+        from aldef.providers.idx_symbols import IdxCsvSymbols
+
+        df, source = IdxCsvSymbols(cfg.data_dir / "idx_emiten.csv").symbols("IDX"), "idx_emiten.csv"
+    else:
+        from aldef.providers.nasdaqtrader import NasdaqTraderSymbols
+
+        df, source = NasdaqTraderSymbols().symbols(market), "nasdaqtrader"
+    mr = cfg.risk.markets[market]
+    for r in df.to_dict("records"):
+        repo.upsert_instrument(svc.engine, ticker=r["ticker"], market=market, exchange=r["exchange"],
+                               name=(r.get("name") or "")[:255] or None, sector=r.get("sector") or None,
+                               industry=None, board=r.get("board") or None,
+                               currency=cfg.settings.markets[market].currency, unit=mr.unit,
+                               lot_size=mr.lot_size, is_etf=bool(r["is_etf"]), source=source, updated_at=now)
+    svc.events.log("symbols_updated", market=market, count=len(df), source=source)
+    typer.echo(f"{len(df)} simbol {market} disimpan (sumber {source})")
 
 
 @db_app.command("upgrade")

@@ -9,7 +9,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 
 from aldef.core import schema
-from aldef.core.db import current_revision
+from aldef.core.db import current_revision, head_revision
 from aldef.core.events import EventLogger
 from aldef.core.timeutil import utcnow
 
@@ -17,7 +17,7 @@ UTC = timezone.utc
 
 
 def test_migration_reaches_head(engine):
-    assert current_revision(engine) == "0001"
+    assert current_revision(engine) == head_revision() == "0002"
 
 
 def test_migrations_match_schema(engine):
@@ -93,7 +93,7 @@ def test_event_logger_survives_db_failure(tmp_logs):
 
 @pytest.mark.mysql
 def test_mysql_migration_and_roundtrip(mysql_engine):
-    assert current_revision(mysql_engine) == "0001"
+    assert current_revision(mysql_engine) == head_revision()
     with mysql_engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), schema.metadata)
     assert diff == []

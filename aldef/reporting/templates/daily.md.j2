@@ -1,0 +1,149 @@
+{% macro rule_value(r) %}{{ r.value | num(4) }}{% if r.op and r.op != "is" %} {{ r.op }} {{ r.threshold | num(4) }}{% endif %}{% endmacro %}
+# Laporan {{ run.market }} — {{ run.job }} — {{ wib(run.started_at) }}
+
+> **{{ disclaimer }}**
+
+- Run ID: `{{ run.run_id }}` · config `{{ cfg.config_hash }}` · aldef {{ version }}
+- Selesai: {{ wib(run.finished_at) }} · semua waktu WIB (disimpan UTC)
+
+## Ringkasan
+
+{% if run.regime %}
+- **Regime pasar:** {{ run.regime.regime.value }} (skor {{ run.regime.score | num(1) }}) — {{ run.regime.reason }}
+{% endif %}
+{% if run.usdidr %}
+- **USD/IDR:** {{ run.usdidr.value | num(2) }} · {{ run.usdidr.source.provider }} · {{ wib(run.usdidr.source.as_of) }} · status `{{ run.usdidr.freshness.value }}`
+{% endif %}
+- **Rekomendasi:** {{ recs | length }} total — BUY {{ recs | selectattr("rec.action.value", "equalto", "BUY") | list | length }}, SELL {{ recs | selectattr("rec.action.value", "equalto", "SELL") | list | length }}, WATCH {{ recs | selectattr("rec.action.value", "equalto", "WATCH") | list | length }} · PENDING {{ recs | selectattr("rec.status.value", "equalto", "PENDING") | list | length }}, BLOCKED {{ recs | selectattr("rec.status.value", "equalto", "BLOCKED") | list | length }}
+{% if run.errors %}
+- **Error:** {{ run.errors | length }} (lihat Kualitas data)
+{% endif %}
+
+{% if run.regime %}
+## Kondisi pasar
+
+| Aturan | Hasil | Nilai vs ambang | Sumber | Waktu data |
+|---|---|---|---|---|
+{% for r in run.regime.rules %}
+| {{ r.rule }} | {{ "✅" if r.passed else "❌" }} | {{ rule_value(r) }} | {{ r.source or "-" }} | {{ wib(r.as_of) }} |
+{% endfor %}
+
+{% endif %}
+## Rekomendasi
+
+{% if recs %}
+| Ticker | Action | Setup | Entry | Stop | Target | Qty | Max loss | Max loss IDR | R:R | Skor | Risk | Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+{% for x in recs %}{% set r = x.rec %}
+| {{ r.ticker }} | **{{ r.action.value }}** | {{ r.setup or "-" }} | {{ r.entry | money(r.currency) }} | {{ r.stop_loss | money(r.currency) }} | {{ r.target | money(r.currency) }} | {{ r.quantity }} {{ r.unit }} | {{ r.max_loss | money(r.currency) }} | {{ r.max_loss_idr | money("IDR") }} | {{ r.reward_risk | num(2) }} | {{ r.scores.total | num(1) }} | {{ r.risk_verdict.value }} | {{ r.status.value }} |
+{% endfor %}
+
+{% for x in recs %}{% set r = x.rec %}
+### {{ r.ticker }} — {{ r.action.value }} ({{ r.status.value }})
+
+- ID: `{{ x.id }}`{% if not x.created and run.job != "analyze" %} (sudah ada dari run sebelumnya untuk sesi data yang sama){% endif %}
+
+- Skor: market {{ r.scores.market | num(1) }} · trading {{ r.scores.trading | num(1) }} · news {{ r.scores.news | num(1) }} · portfolio {{ r.scores.portfolio | num(1) }} · **total {{ r.scores.total | num(1) }}**
+- Data harga: {{ r.data_freshness.provider }} · {{ wib(r.data_freshness.as_of) }} · status `{{ r.data_freshness.status.value }}`
+{% if x.risk_failed %}
+- **Risk BLOCK karena:**
+{% for f in x.risk_failed %}
+  - `{{ f.rule }}` — {{ rule_value(f) }} — {{ f.message }}
+{% endfor %}
+{% else %}
+- Risk: semua {{ x.risk_passed | length }} aturan lulus
+{% endif %}
+{% if r.rules_failed %}
+- Aturan gagal:
+{% for f in r.rules_failed %}
+  - `{{ f.rule }}` — {{ rule_value(f) }}{% if f.message %} — {{ f.message }}{% endif %}
+
+{% endfor %}
+{% endif %}
+- Aturan lulus: {% for p in r.rules_passed %}`{{ p.rule }}`{{ ", " if not loop.last }}{% endfor %}
+
+{% if x.news_sources %}
+- Berita/filing:
+{% for s in x.news_sources[:8] %}
+  - [{{ s.provider }}]({{ s.url }}) · {{ wib(s.as_of) }}{% if s.note %} · tag: {{ s.note }}{% endif %}
+
+{% endfor %}
+{% endif %}
+
+{% endfor %}
+{% else %}
+Tidak ada rekomendasi pada run ini.
+{% endif %}
+
+## Portfolio ({{ run.market }})
+
+{% if run.portfolio_note %}
+_{{ run.portfolio_note }}_
+
+{% endif %}
+{% if positions %}
+| Ticker | Qty | Avg | Harga terakhir | Status data | P/L | P/L % | P/L IDR | Sinyal |
+|---|---|---|---|---|---|---|---|---|
+{% for pv in positions %}{% set ex = (run.tickers | selectattr("ticker", "equalto", pv.ticker) | first) %}
+| {{ pv.ticker }} | {{ pv.position.quantity }} {{ pv.position.unit }} | {{ pv.position.avg_price | money(pv.currency) }} | {{ pv.last_price.value | money(pv.currency) }} | {{ pv.last_price.freshness.value }} | {{ pv.pnl | money(pv.currency) }} | {{ pv.pnl_pct | num(2) }} | {{ pv.pnl_idr | money("IDR") }} | {{ ex.exit.action.value if ex and ex.exit else "-" }} |
+{% endfor %}
+{% if run.snapshot.notes %}
+
+Catatan: {{ run.snapshot.notes | join("; ") }}
+{% endif %}
+{% else %}
+Tidak ada posisi di pasar ini.
+{% endif %}
+
+{% if run.dividends %}
+## Dividen mendatang
+
+| Ticker | Ex-date | Pembayaran | Per lembar | Sumber |
+|---|---|---|---|---|
+{% for d in run.dividends %}
+| {{ d.ticker }} | {{ d.ex_date }} | {{ d.pay_date or "-" }} | {{ d.amount_per_share | money(d.currency) }} | {{ d.source }} |
+{% endfor %}
+
+{% endif %}
+{% if run.ipos or run.ipo_error %}
+## IPO & listing baru
+
+{% if run.ipo_error %}
+_Kalender IPO tidak tersedia: {{ run.ipo_error }}_
+
+{% endif %}
+{% if run.ipos %}
+| Ticker | Perusahaan | Listing | Harga penawaran | Ret H1 % | Ret H5 % | Ret H20 % | Avg volume | Catatan |
+|---|---|---|---|---|---|---|---|---|
+{% for s in run.ipos %}
+| {{ s.record.ticker }} | {{ s.record.company or "-" }} | {{ s.record.listing_date or "-" }} | {{ s.record.offer_price | money(currency) }} | {{ s.ret_d1 | num(2) }} | {{ s.ret_d5 | num(2) }} | {{ s.ret_d20 | num(2) }} | {{ s.avg_volume | num(0) }} | {{ s.note or s.record.status }} |
+{% endfor %}
+Sumber: {{ run.ipos[0].record.source }}{% if run.ipos[0].record.url %} ({{ run.ipos[0].record.url }}){% endif %}
+
+{% endif %}
+
+{% endif %}
+{% if no_rec %}
+## Watchlist tanpa rekomendasi
+
+| Ticker | Setup terbaik | Skor trading | Aturan gagal |
+|---|---|---|---|
+{% for t in no_rec %}
+| {{ t.ticker }} | {{ t.best.setup if t.best else "-" }} | {{ (t.best.score if t.best else None) | num(1) }} | {{ (t.best.rules_failed | map(attribute="rule") | join(", ")) if t.best else "-" }} |
+{% endfor %}
+
+{% endif %}
+## Kualitas data
+
+{% if data_issues %}
+| Item | Status | Catatan |
+|---|---|---|
+{% for d in data_issues %}
+| {{ d.ticker }} | {{ d.status }} | {{ d.note }} |
+{% endfor %}
+{% else %}
+Semua data fresh.
+{% endif %}
+
+---
+_{{ disclaimer }}_

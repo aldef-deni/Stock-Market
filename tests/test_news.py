@@ -171,3 +171,36 @@ def test_build_providers_without_edgar_ua(cfg, monkeypatch):
     edgar = [p for p in provs if p.name == "sec_edgar"][0]
     with pytest.raises(ProviderError, match="EDGAR_USER_AGENT"):
         edgar.fetch("AAPL", "NASDAQ")
+
+
+# --- relevansi --------------------------------------------------------------------------
+def test_aliases_for():
+    assert news.aliases_for("JNJ", "Johnson & Johnson") == ["JNJ", "Johnson & Johnson", "Johnson"]
+    assert news.aliases_for("AAPL", "Apple Inc.") == ["AAPL", "Apple"]
+    assert news.aliases_for("BBRI.JK", "Bank Rakyat Indonesia (Persero) Tbk") == ["BBRI", "Bank Rakyat Indonesia"]
+    assert news.aliases_for("BRK-B", None) == ["BRK.B"]
+
+
+def test_is_relevant_ticker_case_sensitive():
+    assert news.is_relevant("Why V stock is rising", ["V", "Visa"])
+    assert not news.is_relevant("Investors vote v. the board", ["V"])  # 'v' kecil bukan ticker
+    assert news.is_relevant("Coca-Cola (KO) beats", ["KO", "Coca-Cola"])
+    assert news.is_relevant("Apple unveils new iPhone", ["AAPL", "Apple"])
+    assert not news.is_relevant("Healthcare stocks edge higher", ["JNJ", "Johnson & Johnson", "Johnson"])
+
+
+def test_irrelevant_rss_filtered_but_filings_kept(cfg):
+    items = {"yahoo_finance": [item("Healthcare sector stocks surge on record day"),
+                               item("Johnson & Johnson beats estimates")],
+             "sec_edgar": [item("8-K JNJ item 8.01", kind="filing", source="sec_edgar")]}
+    a = news.assess("JNJ", "NYSE", items, cfg.news, NOW, aliases=["JNJ", "Johnson & Johnson", "Johnson"])
+    titles = [s.item.title for s in a.items]
+    assert "Healthcare sector stocks surge on record day" not in titles
+    assert len(a.items) == 2 and a.net_sentiment == 1
+    assert "diabaikan" in a.rules[0].message
+
+
+def test_relevance_filter_can_be_disabled(cfg):
+    ncfg = cfg.news.model_copy(update={"relevance_filter": False})
+    a = news.assess("JNJ", "NYSE", {"y": [item("Healthcare stocks surge")]}, ncfg, NOW, aliases=["JNJ"])
+    assert len(a.items) == 1

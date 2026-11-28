@@ -209,12 +209,16 @@ recommendations = sa.Table(
     sa.Column("data_freshness", sa.JSON(), nullable=False),
     sa.Column("sources", sa.JSON(), nullable=False),
     sa.Column("status", sa.String(10), nullable=False),
+    sa.Column("job", sa.String(20), nullable=True),
+    sa.Column("data_as_of", UTCDateTime(), nullable=True),   # waktu bar terakhir → kunci dedupe
+    sa.Column("total_score", sa.Float(), nullable=True),
     sa.CheckConstraint("status IN ('PENDING','APPROVED','REJECTED','BLOCKED')", name="status"),
     sa.CheckConstraint("action IN ('BUY','SELL','HOLD','WATCH')", name="action"),
     sa.CheckConstraint("risk_verdict IN ('PASS','BLOCK')", name="risk_verdict"),
     sa.CheckConstraint("risk_verdict = 'PASS' OR status = 'BLOCKED'", name="block_means_blocked"),
     sa.Index("ix_recommendations_status", "status"),
     sa.Index("ix_recommendations_market_created", "market", "created_at"),
+    sa.Index("ix_recommendations_dedupe", "ticker", "action", "setup", "data_as_of"),
     **MYSQL_OPTS,
 )
 
