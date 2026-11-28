@@ -1,0 +1,31 @@
+{# Kartu peringatan bearish (investor). `b` = modules.bearish.BearishAssessment #}
+{% set BEAR_LABELS = {
+  "bear_death_cross": "Death cross (EMA50 di bawah EMA200)",
+  "bear_below_ema200": "Harga di bawah EMA200",
+  "bear_ema200_falling": "EMA200 menurun",
+  "bear_lower_high_low": "Lower high & lower low",
+  "bear_macd_negative": "MACD negatif",
+  "bear_drawdown": "Turun dari puncak 52 minggu",
+  "bear_rsi_weak": "RSI lemah",
+} %}
+
+{% macro bearish_card(b, currency) %}
+<section class="card" id="peringatan-bearish">
+  <div class="setup-head">
+    <div class="ring" style="--p:{{ (b.score or 0) | round(0) }}"><span>{{ (b.score | round(0) | int) if b.score is not none else "–" }}</span></div>
+    <div><div style="font-weight:700">Peringatan bearish <span class="b b-{{ b.level }}">{{ b.level }}</span></div>
+      <div style="font-size:.9rem;margin:.15rem 0">{{ b.advice }}</div>
+      <div class="muted" style="font-size:.8rem">Skor = % kondisi bearish yang aktif. Untuk investor: bukan sinyal short.
+        {% if b.note %}<br>{{ b.note }}{% endif %}
+        {% if b.values.cross %}<br>Persilangan EMA terakhir: <b>{{ "death cross" if b.values.cross == "death" else "golden cross" }}</b> {{ b.values.cross_date }} ({{ b.values.cross_ago }} sesi lalu){% if b.values.cross_recent %} · <b>baru</b>{% endif %}.{% endif %}</div>
+    </div>
+  </div>
+  <ul class="rules">{% for r in b.rules %}
+    <li><span class="{{ 'n' if r.passed else ('y' if r.value is not none else '') }}">{{ "●" if r.passed else ("○" if r.value is not none else "–") }}</span>
+      <span><strong>{{ BEAR_LABELS.get(r.rule, r.rule) }}</strong> <span class="muted" style="font-size:.82rem">{{ r.message }}</span></span>
+      <span>{% if r.value is none %}<span class="muted">belum ada data</span>{% elif r.op == "is" %}{{ "aktif" if r.passed else "tidak" }}{% else %}{{ r.value | smart }} <span class="muted">{{ r.op }} {{ r.threshold | smart }}</span>{% endif %}</span></li>
+  {% endfor %}</ul>
+  <p class="muted" style="font-size:.78rem;margin:.3rem 0 0">● kondisi bearish aktif · ○ tidak aktif · – data belum cukup. Ambang di config/bearish.yaml.
+    Level BEARISH memblokir BUY (config/risk.yaml) dan memicu SELL untuk posisi yang dimiliki (config/bearish.yaml).</p>
+</section>
+{% endmacro %}

@@ -1,0 +1,21 @@
+# Analisa strategi opsi (HANYA analisa — tidak ada eksekusi order, tidak terhubung ke broker).
+# Data option chain: yfinance (tidak resmi, kuotasi bisa telat 15+ menit). Hanya saham AS; IDX tidak punya opsi.
+# Strategi: bear call spread (bearish, kredit), bear put spread (bearish, debit), iron condor (netral, kredit).
+# Opsi berisiko tinggi dan bisa kehilangan seluruh premi/margin — pelajari dulu sebelum memakai.
+
+enabled: true
+markets: [NASDAQ, NYSE]
+contract_size: 100             # 1 kontrak = 100 lembar
+target_dte: 35                 # pilih tanggal jatuh tempo terdekat ke 35 hari
+min_dte: 21                    # jatuh tempo minimal 21 hari
+max_dte: 60                    # jatuh tempo maksimal 60 hari
+prefer_monthly: true           # dahulukan jatuh tempo bulanan (Jumat ketiga) — paling likuid
+short_strike_sd: 0.75          # strike jual ≈ harga ± 0,75× expected move (IV ATM × √(hari/365)) ≈ delta 20-25
+wing_width_pct: 5.0            # lebar spread ≈ 5% harga saham (strike terdekat yang tersedia)
+min_open_interest: 100         # likuiditas minimum per kaki: max(open interest, volume hari ini)
+max_spread_pct: 25             # (ask − bid) ÷ mid maksimal 25% per kaki
+min_credit_to_width: 0.10      # bear call spread: kredit ≥ 10% lebar spread
+min_condor_credit_to_width: 0.20   # iron condor: kredit total (dua sisi) ≥ 20% lebar sisi terbesar
+max_debit_to_width: 0.50       # bear put spread: debit ≤ 50% lebar spread
+earnings_check: true           # gagal bila ada earnings sebelum jatuh tempo (bila jadwal diketahui)
+cache_minutes: 30              # option chain di-cache 30 menit per ticker

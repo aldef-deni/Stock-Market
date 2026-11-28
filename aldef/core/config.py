@@ -340,6 +340,7 @@ class RiskRules(Strict):
     block_on_suspension: bool = True
     block_on_stale_data: bool = True
     max_position_pct: float = Field(20, gt=0, le=100)
+    block_on_bearish: list[Literal["BEARISH", "WASPADA"]] = ["BEARISH"]   # level peringatan bearish
 
 
 class PriceBand(Strict):
@@ -521,6 +522,77 @@ class ValuationConfig(Strict):
     min_market_cap: MinMarketCap = MinMarketCap()
 
 
+# --- bearish.yaml ------------------------------------------------------------
+class BearishLevels(Strict):
+    waspada_min: float = Field(40, ge=0, le=100)
+    bearish_min: float = Field(60, ge=0, le=100)
+
+    @field_validator("bearish_min")
+    @classmethod
+    def _order(cls, v, info):
+        if v < info.data.get("waspada_min", 0):
+            raise ValueError("bearish_min harus >= waspada_min")
+        return v
+
+
+class BearishConfig(Strict):
+    enabled: bool = True
+    fast_ema: int = Field(50, ge=2)
+    long_ema: int = Field(200, ge=3)
+    slope_lookback: int = Field(20, ge=1)
+    swing_lookback: int = Field(120, ge=20)
+    swing_window: int = Field(3, ge=1)
+    drawdown_lookback: int = Field(252, ge=20)
+    max_drawdown_pct: float = Field(20, gt=0, lt=100)
+    rsi_period: int = Field(14, ge=2)
+    rsi_weak: float = Field(40, gt=0, lt=100)
+    macd_fast: int = Field(12, ge=2)
+    macd_slow: int = Field(26, ge=3)
+    macd_signal: int = Field(9, ge=2)
+    cross_recent_sessions: int = Field(20, ge=1)
+    levels: BearishLevels = BearishLevels()
+    portfolio_exit: bool = True
+
+    @field_validator("long_ema")
+    @classmethod
+    def _ema_order(cls, v, info):
+        if v <= info.data.get("fast_ema", 0):
+            raise ValueError("long_ema harus > fast_ema")
+        return v
+
+    @property
+    def min_bars(self) -> int:
+        return self.long_ema + self.slope_lookback
+
+
+# --- options.yaml ------------------------------------------------------------
+class OptionsConfig(Strict):
+    enabled: bool = True
+    markets: list[Literal["NASDAQ", "NYSE"]] = ["NASDAQ", "NYSE"]
+    contract_size: int = Field(100, ge=1)
+    target_dte: int = Field(35, ge=1)
+    min_dte: int = Field(21, ge=0)
+    max_dte: int = Field(60, ge=1)
+    prefer_monthly: bool = True
+    short_strike_sd: float = Field(0.75, gt=0, le=4)
+    wing_width_pct: float = Field(5.0, gt=0, le=50)
+    min_open_interest: int = Field(100, ge=0)
+    max_spread_pct: float = Field(25, gt=0, le=200)
+    min_credit_to_width: float = Field(0.10, ge=0, lt=1)          # bear call spread (satu sisi)
+    min_condor_credit_to_width: float = Field(0.20, ge=0, lt=1)   # iron condor (kredit dua sisi)
+    max_debit_to_width: float = Field(0.50, gt=0, le=1)
+    earnings_check: bool = True
+    cache_minutes: int = Field(30, ge=0)
+
+    @field_validator("max_dte")
+    @classmethod
+    def _dte(cls, v, info):
+        lo, tgt = info.data.get("min_dte", 0), info.data.get("target_dte", 0)
+        if not (lo <= tgt <= v):
+            raise ValueError("harus min_dte <= target_dte <= max_dte")
+        return v
+
+
 # --- gabungan ----------------------------------------------------------------
 class AppConfig(Strict):
     root: Path
@@ -534,6 +606,8 @@ class AppConfig(Strict):
     scoring: ScoringConfig
     evaluation: EvaluationConfig
     valuation: ValuationConfig
+    bearish: BearishConfig
+    options: OptionsConfig
     config_hash: str
 
     def path(self, rel: str) -> Path:
@@ -573,7 +647,8 @@ def _read_yaml(path: Path) -> dict:
 
 
 CONFIG_FILES = ("settings.yaml", "watchlist.yaml", "setups.yaml", "market.yaml", "risk.yaml", "news.yaml",
-                "portfolio.yaml", "scoring.yaml", "evaluation.yaml", "valuation.yaml")
+                "portfolio.yaml", "scoring.yaml", "evaluation.yaml", "valuation.yaml",
+                "bearish.yaml", "options.yaml")
 
 
 def load_config(root: Path | str | None = None, *, load_env: bool = True) -> AppConfig:
@@ -597,6 +672,8 @@ def load_config(root: Path | str | None = None, *, load_env: bool = True) -> App
         scoring=ScoringConfig.model_validate(raw["scoring.yaml"]),
         evaluation=EvaluationConfig.model_validate(raw["evaluation.yaml"]),
         valuation=ValuationConfig.model_validate(raw["valuation.yaml"]),
+        bearish=BearishConfig.model_validate(raw["bearish.yaml"]),
+        options=OptionsConfig.model_validate(raw["options.yaml"]),
         config_hash=h.hexdigest()[:16],
     )
     validate_cross(cfg)

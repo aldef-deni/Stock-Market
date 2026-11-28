@@ -1,0 +1,26 @@
+# Peringatan bearish untuk INVESTOR (bukan short selling) — rule-based, ambang bisa diubah di sini.
+# Setiap aturan bernilai "lulus" bila KONDISI BEARISH TERPENUHI. Skor bearish = % kondisi aktif
+# di antara kondisi yang datanya tersedia. Data kosong/telat → level UNKNOWN (tidak ditebak).
+
+enabled: true
+fast_ema: 50                 # death cross = EMA50 di bawah EMA200
+long_ema: 200
+slope_lookback: 20           # EMA200 menurun dibanding 20 sesi lalu
+swing_lookback: 120          # struktur lower-high / lower-low dari swing 120 sesi terakhir
+swing_window: 3              # swing high/low = ekstrem di jendela ±3 sesi
+drawdown_lookback: 252       # puncak 52 minggu
+max_drawdown_pct: 20         # turun ≥ 20% dari puncak 52 minggu (definisi umum bear market)
+rsi_period: 14
+rsi_weak: 40                 # RSI < 40 = momentum lemah
+macd_fast: 12
+macd_slow: 26
+macd_signal: 9
+cross_recent_sessions: 20    # death/golden cross dalam 20 sesi terakhir ditandai "baru"
+
+levels:
+  waspada_min: 40            # skor ≥ 40 → WASPADA (jangan tambah posisi)
+  bearish_min: 60            # skor ≥ 60 DAN (death cross ATAU close < EMA200) → BEARISH
+
+# Dampak ke sistem:
+portfolio_exit: true         # posisi yang dimiliki → sinyal SELL bila level BEARISH
+# Blokir BUY saat BEARISH diatur di config/risk.yaml → rules.block_on_bearish

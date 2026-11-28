@@ -200,6 +200,38 @@ def latest_regimes(engine: Engine) -> list[dict]:
     return out
 
 
+def save_bearish(engine: Engine | None, *, run_id: str | None, market: str, assessment, created_at: datetime) -> None:
+    if engine is None or assessment is None:
+        return
+    a = assessment
+    with engine.begin() as conn:
+        conn.execute(schema.bearish_alerts.insert().values(
+            run_id=run_id, market=market, ticker=a.ticker, level=a.level, score=a.score, as_of=a.as_of,
+            rules=[r.model_dump(mode="json") for r in a.rules], values=a.values, created_at=created_at,
+        ))
+
+
+def latest_bearish(engine: Engine | None, *, since: datetime, levels: tuple[str, ...] = ("WASPADA", "BEARISH"),
+                   limit: int = 500) -> list[dict]:
+    """Penilaian bearish TERAKHIR per ticker sejak `since`, hanya yang levelnya termasuk `levels`."""
+    if engine is None:
+        return []
+    t = schema.bearish_alerts
+    with engine.connect() as conn:
+        rows = conn.execute(sa.select(t).where(t.c.created_at >= since)
+                            .order_by(t.c.created_at.desc(), t.c.id.desc()).limit(limit)).all()
+    seen, out = set(), []
+    for r in rows:
+        d = dict(r._mapping)
+        if d["ticker"] in seen:
+            continue
+        seen.add(d["ticker"])
+        if d["level"] in levels:
+            out.append(d)
+    order = {"BEARISH": 0, "WASPADA": 1}
+    return sorted(out, key=lambda d: (order.get(d["level"], 9), -(d["score"] or 0), d["ticker"]))
+
+
 def upsert_instrument(engine: Engine | None, **values) -> None:
     if engine is None:
         return

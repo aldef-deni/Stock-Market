@@ -75,6 +75,17 @@
 Tidak ada rekomendasi pada run ini.
 {% endif %}
 
+## Peringatan bearish (investor)
+
+{% if bearish %}
+| Ticker | Level | Skor | Kondisi bearish aktif | Saran |
+|---|---|---|---|---|
+{% for b in bearish %}| {{ b.ticker }} | {{ b.level }} | {{ b.score | num(0) }} | {{ b.active | map(attribute="rule") | join(", ") }} | {{ b.advice }} |
+{% endfor %}
+{% else %}
+Tidak ada saham berstatus WASPADA atau BEARISH pada run ini.
+{% endif %}
+
 ## Portfolio ({{ run.market }})
 
 {% if run.portfolio_note %}

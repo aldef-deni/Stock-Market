@@ -108,6 +108,9 @@ aldef config-check
 | `news.yaml` | Feed RSS, EDGAR, file keterbukaan IDX, kamus tag & sentimen, filter relevansi |
 | `portfolio.yaml` | Lokasi file portofolio, aturan keluar (stop/target/EMA), jendela dividen |
 | `scoring.yaml` | Bobot skor modul dan ambang BUY/WATCH |
+| `valuation.yaml` | Ambang valuasi fundamental (P/E, P/B, ROE, debt/equity, market cap) |
+| `bearish.yaml` | Peringatan bearish investor: EMA death cross, EMA200, struktur turun, MACD, drawdown, RSI, level |
+| `options.yaml` | Analisa opsi AS: jatuh tempo, jarak strike, lebar spread, likuiditas, ambang kredit/debit |
 
 Semua file divalidasi saat start; salah ketik atau nilai di luar batas langsung gagal dengan pesan jelas.
 
@@ -117,7 +120,8 @@ Semua file divalidasi saat start; salah ketik atau nilai di luar batas langsung 
 
 ### Aturan risk (semua wajib lulus)
 
-Data fresh · regime tidak termasuk daftar blokir (default `RISK_OFF`, `UNKNOWN`) · tidak disuspensi ·
+Data fresh · regime tidak termasuk daftar blokir (default `RISK_OFF`, `UNKNOWN`) ·
+tidak dalam peringatan bearish (default `BEARISH`, `block_on_bearish`) · tidak disuspensi ·
 tidak ada earnings dalam N hari · stop loss & target ada · stop < entry < target · harga ≥ minimum ·
 harga kelipatan tick · entry dalam batas ARA/ARB (IDX) · R:R ≥ minimum · modal tersedia ·
 jumlah ≥ 1 lembar/lot · max loss ≤ batas · posisi terbuka < maksimum · belum memiliki saham tsb ·
@@ -160,6 +164,10 @@ aldef analyze --ticker AAPL --json              # format rekomendasi lengkap
 aldef recs --status PENDING
 aldef decide 20261128-NYSE-JNJ-001a94c2 approve --note "sesuai rencana"
 aldef decide 20261128-NYSE-JNJ-001a94c2 reject
+
+# Investor: peringatan bearish & analisa opsi
+aldef bearish --ticker BBRI.JK                   # AMAN / WASPADA / BEARISH + kondisi aktif
+aldef options --ticker AAPL                      # iron condor, bear call spread, bear put spread (AS saja)
 
 # Lain-lain
 aldef calendar --market NYSE --days 5            # sesi & jadwal job dalam WIB (DST otomatis)
@@ -364,6 +372,58 @@ Modul valuasi (`config/valuation.yaml`) menilai P/E (dan dibanding 1,5× median 
 Skor valuasi tampil di setiap rekomendasi, halaman saham (kartu **Valuasi**), dan tabel IPO. Bobotnya
 ke skor total **0** secara default (`config/scoring.yaml` → `weights.valuation`); naikkan, mis. `0.10`,
 bila ingin valuasi ikut memengaruhi BUY/WATCH.
+
+## Peringatan bearish & strategi opsi (investor)
+
+Sistem ini ditujukan untuk **investasi**, jadi modul bearish menjawab "apakah sebaiknya menahan diri /
+mengurangi posisi?" — **bukan** sinyal short selling.
+
+### Peringatan bearish
+
+`config/bearish.yaml`. Tujuh kondisi, masing-masing bernilai **aktif** bila kondisi bearish terpenuhi:
+
+| Aturan | Kondisi |
+|---|---|
+| `bear_death_cross` | EMA50 < EMA200 |
+| `bear_below_ema200` | close < EMA200 |
+| `bear_ema200_falling` | EMA200 lebih rendah dari 20 sesi lalu |
+| `bear_lower_high_low` | 2 swing high terakhir turun **dan** 2 swing low terakhir turun |
+| `bear_macd_negative` | MACD < signal dan MACD < 0 |
+| `bear_drawdown` | turun ≥ 20% dari puncak 52 minggu |
+| `bear_rsi_weak` | RSI14 < 40 |
+
+Skor = % kondisi aktif. **BEARISH** bila skor ≥ 60 **dan** (death cross atau close < EMA200);
+**WASPADA** bila skor ≥ 40; selain itu **AMAN**. Data tidak fresh atau histori < 220 sesi → **UNKNOWN**
+(tidak dinilai, tidak memblokir apa pun).
+
+Dampak: BEARISH **memblokir BUY** (`risk.yaml` → `rules.block_on_bearish`, kosongkan `[]` untuk menonaktifkan)
+dan memicu **SELL** untuk posisi yang dimiliki (`bearish.yaml` → `portfolio_exit`). Tampil di: halaman
+**Ringkasan** (daftar *Peringatan bearish* 7 hari terakhir), halaman saham (kartu **Peringatan bearish**),
+laporan harian, dan CLI `aldef bearish`. Riwayat tersimpan di tabel `bearish_alerts` (migrasi 0006).
+
+### Strategi opsi: condor & bear spread (hanya analisa)
+
+`config/options.yaml`, hanya **NASDAQ/NYSE** (IDX tidak punya opsi saham). Tidak ada order ke broker.
+Buka dari halaman saham → **Buka analisa opsi** (`/saham/<ticker>/opsi`) atau `aldef options --ticker AAPL`.
+
+1. Jatuh tempo: dalam 21–60 hari, terdekat ke 35 hari; **bulanan (Jumat ketiga) didahulukan** karena paling likuid.
+2. Expected move `EM = harga × IV_ATM × √(hari/365)`; strike jual di `harga ± 0,75 × EM`; lebar spread ≈ 5% harga.
+3. Harga **natural** (jual di bid, beli di ask) — konservatif.
+
+| Strategi | Pandangan | Rumus |
+|---|---|---|
+| Bear call spread | bearish ringan (kredit) | kredit = bid(K1) − ask(K2); max loss = (K2 − K1) − kredit; BE = K1 + kredit |
+| Bear put spread | bearish (debit) | debit = ask(K1) − bid(K2); max profit = (K1 − K2) − debit; BE = K1 − debit |
+| Iron condor | netral / sideways (kredit) | bear call spread + bull put spread; BE = K_put − kredit dan K_call + kredit |
+
+Aturan (semua wajib lulus agar **LAYAK DIPERTIMBANGKAN**): DTE dalam rentang, IV tersedia, semua strike ada,
+likuiditas `max(open interest, volume)` ≥ 100 per kaki (Yahoo sering melaporkan OI 0), selisih bid-ask ≤ 25%,
+kaki yang dijual punya bid, tidak ada earnings sebelum jatuh tempo, rasio kredit/lebar ≥ 0,10 (spread) atau
+≥ 0,20 (condor), debit/lebar ≤ 0,50, dan konteks bearish: bear spread butuh level **WASPADA/BEARISH**,
+condor butuh level **bukan BEARISH**. Peluang profit = perkiraan model lognormal dari IV — bukan jaminan.
+
+> Opsi berisiko tinggi: kerugian bisa sebesar *max loss* per kontrak, ada risiko assignment dini dan
+> kebutuhan margin. Kuotasi Yahoo bisa telat 15+ menit.
 
 ## Fase 3 — Evaluasi
 

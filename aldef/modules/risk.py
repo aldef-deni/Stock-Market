@@ -93,6 +93,7 @@ class RiskInput:
     usdidr: DataPoint | None = None
     positions: list[ExposurePosition] = field(default_factory=list)
     reference_price: float | None = None       # harga acuan ARA/ARB (close sebelumnya)
+    bearish_level: str | None = None           # modules.bearish: AMAN/WASPADA/BEARISH/UNKNOWN (None = tidak dinilai)
 
 
 @dataclass
@@ -194,6 +195,13 @@ def evaluate_buy(inp: RiskInput, cfg: RiskConfig) -> RiskResult:
                           message="data harga wajib fresh"))
     rules.append(check("regime_allowed", inp.regime or "UNKNOWN", "not_in", rc.block_on_regime,
                        message="regime pasar tidak termasuk daftar blokir"))
+    if rc.block_on_bearish:
+        if inp.bearish_level in (None, "UNKNOWN"):
+            rules.append(flag("not_bearish", True, value=None,
+                              message="peringatan bearish tidak dinilai [data kurang — tidak memblokir]"))
+        else:
+            rules.append(check("not_bearish", inp.bearish_level, "not_in", rc.block_on_bearish,
+                               message="saham tidak dalam peringatan bearish (config/bearish.yaml)"))
     if rc.block_on_suspension:
         if inp.suspended is None:
             rules.append(flag("not_suspended", True, value=None,

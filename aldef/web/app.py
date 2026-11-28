@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -127,6 +128,9 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
     def pct(v, d=2):
         return "-" if v is None else f"{v:+.{d}f}%"
 
+    def pctu(v, d=1):
+        return "-" if v is None else f"{v:.{d}f}%"
+
     def compact(v):
         if v is None:
             return "-"
@@ -157,7 +161,7 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
 
         return local_time(parse_iso_utc(v)) if v else "-"
 
-    templates.env.filters.update(money=money, num=num, wib=local_time, pct=pct, compact=compact,
+    templates.env.filters.update(money=money, num=num, wib=local_time, pct=pct, pctu=pctu, compact=compact,
                                  smart=smart, wib_iso=wib_iso)
     templates.env.globals.update(disclaimer=DISCLAIMER, version=__version__, markets=MARKETS, statuses=STATUSES)
 
@@ -265,7 +269,8 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
             jobs = [dict(r._mapping) for r in conn.execute(sa.select(j).order_by(j.c.started_at.desc()).limit(8))]
         from aldef.pipeline.scheduler import upcoming
 
-        return page(request, "overview.html.j2", regimes=repo.latest_regimes(engine), counts=counts,
+        bearish = repo.latest_bearish(engine, since=utcnow() - timedelta(days=7))
+        return page(request, "overview.html.j2", regimes=repo.latest_regimes(engine), counts=counts, bearish=bearish,
                     pending=repo.list_recommendations(engine, status="PENDING", limit=20), jobs=jobs,
                     upcoming=upcoming(cfg, n=1)[:6])
 
@@ -391,6 +396,14 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         r = _resolve_or_404(ticker.upper())
         return JSONResponse(stock.chart_payload(svc(), r.ticker, r.market),
                             headers={"Cache-Control": "private, max-age=300"})
+
+    @app.get("/saham/{ticker}/opsi", response_class=HTMLResponse)
+    def saham_opsi(request: Request, ticker: str):
+        require_login(request)
+        r = _resolve_or_404(ticker.upper())
+        if r.ticker != ticker:
+            return RedirectResponse(f"/saham/{r.ticker}/opsi", status_code=303)
+        return page(request, "opsi.html.j2", **stock.options_context(svc(), r.ticker, r.market))
 
     @app.post("/saham/{ticker}/analisa")
     def saham_analisa(request: Request, ticker: str, csrf: str = Form("")):

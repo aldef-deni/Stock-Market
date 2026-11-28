@@ -335,6 +335,23 @@ fundamentals = sa.Table(
     **MYSQL_OPTS,
 )
 
+bearish_alerts = sa.Table(
+    "bearish_alerts", metadata,
+    sa.Column("id", BigId, primary_key=True, autoincrement=True),
+    sa.Column("run_id", sa.String(40), nullable=True),
+    sa.Column("market", sa.String(10), nullable=False),
+    sa.Column("ticker", sa.String(20), nullable=False),
+    sa.Column("level", sa.String(10), nullable=False),
+    sa.Column("score", sa.Float(), nullable=True),
+    sa.Column("as_of", UTCDateTime(), nullable=True),
+    sa.Column("rules", sa.JSON(), nullable=False),
+    sa.Column("values", sa.JSON(), nullable=False),
+    sa.Column("created_at", UTCDateTime(), nullable=False),
+    sa.Index("ix_bearish_alerts_ticker_created", "ticker", "created_at"),
+    sa.Index("ix_bearish_alerts_created", "created_at"),
+    **MYSQL_OPTS,
+)
+
 events = sa.Table(
     "events", metadata,
     sa.Column("id", BigId, primary_key=True, autoincrement=True),

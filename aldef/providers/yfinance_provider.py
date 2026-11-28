@@ -92,6 +92,22 @@ class YFinanceProvider(PriceProvider, FxProvider):
         out["provider"] = self.name
         return out
 
+    def option_expiries(self, ticker: str) -> list[date]:
+        self._throttle.wait()
+        try:
+            exps = self._yf.Ticker(ticker).options or ()
+        except Exception as exc:
+            raise ProviderError(f"yfinance options gagal untuk {ticker}: {exc.__class__.__name__}") from None
+        return sorted(date.fromisoformat(e) for e in exps)
+
+    def option_chain(self, ticker: str, expiry: date) -> tuple[pd.DataFrame, pd.DataFrame]:
+        self._throttle.wait()
+        try:
+            ch = self._yf.Ticker(ticker).option_chain(expiry.isoformat())
+        except Exception as exc:
+            raise ProviderError(f"yfinance option_chain gagal untuk {ticker}: {exc.__class__.__name__}") from None
+        return ch.calls, ch.puts
+
     def corporate_events(self, ticker: str) -> list[CorporateEvent]:
         """Jadwal earnings & dividen dari `Ticker.calendar`. Kosong jika tidak tersedia."""
         self._throttle.wait()

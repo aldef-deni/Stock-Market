@@ -192,7 +192,7 @@ class ExitSignal:
         return [r for r in self.rules if r.passed and r.rule != "data_fresh"]
 
 
-def exit_signal(pv: PositionValue, bars: Bars | None, cfg: PortfolioConfig) -> ExitSignal:
+def exit_signal(pv: PositionValue, bars: Bars | None, cfg: PortfolioConfig, *, bearish=None) -> ExitSignal:
     """Aturan di sini bermakna 'kondisi keluar terpenuhi' (passed=True → alasan SELL)."""
     p = pv.position
     er = cfg.exit_rules
@@ -212,6 +212,9 @@ def exit_signal(pv: PositionValue, bars: Bars | None, cfg: PortfolioConfig) -> E
         ema_v = float(e.iloc[-1]) if len(e) else None
         rules.append(check(f"close_below_ema{er.trend_break_ema}", close, "<", ema_v,
                            message=f"close < EMA{er.trend_break_ema} (tren patah)", source=src, as_of=as_of))
+    if bearish is not None:  # modules.bearish.BearishAssessment (config/bearish.yaml → portfolio_exit)
+        rules.append(flag("bearish_trend", fresh and bearish.level == "BEARISH", value=bearish.level,
+                          message="peringatan bearish terkonfirmasi (tren turun)", source=src, as_of=as_of))
     exit_hits = [r for r in rules[1:] if r.passed]
     action = Action.SELL if fresh and exit_hits else Action.HOLD
     return ExitSignal(p.ticker, p.market, action, rules, close, as_of, bars.source if bars else None)

@@ -43,6 +43,10 @@ Pasar yang dicakup: **NASDAQ** dan **NYSE** (Amerika Serikat, USD) serta **IDX**
 - **Valuasi fundamental**: P/E (termasuk dibanding median sektor), P/B, P/S, ROE, debt/equity, profit margin, dan kapitalisasi pasar — untuk saham dan IPO.
 - **IPO & listing baru**: kalender IPO, statistik return hari ke-1/5/20 setelah listing, dan skor valuasi.
 
+### Untuk investor
+- **Peringatan bearish** (AMAN / WASPADA / BEARISH): death cross EMA50/EMA200, harga di bawah EMA200, EMA200 menurun, pola lower-high/lower-low, MACD negatif, drawdown dari puncak 52 minggu, dan RSI lemah. Level BEARISH memblokir BUY dan memicu SELL untuk posisi yang dimiliki — bukan sinyal short.
+- **Strategi opsi (analisa saja)**: iron condor (netral), bear call spread, dan bear put spread untuk saham AS — strike, premi, max profit/loss, breakeven, dan perkiraan peluang profit dari option chain.
+
 ### Proteksi modal (risk)
 - Modal per mata uang atau total IDR dengan kurs harian; batas loss per trade, jumlah posisi, eksposur sektor & pasar.
 - Sizing otomatis: per lembar untuk saham AS, per **lot (100 lembar)** untuk IDX, dibulatkan ke bawah.
@@ -53,8 +57,8 @@ Pasar yang dicakup: **NASDAQ** dan **NYSE** (Amerika Serikat, USD) serta **IDX**
 - Keputusan **Approve / Reject** lewat dashboard, CLI, atau tombol di bot Telegram — hanya mengubah status, tanpa order ke broker.
 
 ### Dashboard web — [market.aldef.tech](https://market.aldef.tech)
-- Ringkasan regime, rekomendasi menunggu keputusan, jadwal & job, laporan harian, dan halaman hasil.
-- **Halaman detail saham** dengan **chart interaktif** (candlestick, EMA20/50/200, volume, RSI, MACD, penanda sinyal, garis entry/stop/target) dan tombol **Analisa sekarang**.
+- Ringkasan regime, makroekonomi, peringatan bearish, rekomendasi menunggu keputusan, jadwal & job, laporan harian, dan halaman hasil.
+- **Halaman detail saham** dengan **chart interaktif** (candlestick, EMA20/50/200, volume, RSI, MACD, penanda sinyal, garis entry/stop/target), kartu peringatan bearish & valuasi, analisa opsi, dan tombol **Analisa sekarang**.
 - **Refresh rekomendasi** per pasar yang berjalan di latar belakang.
 - Waktu otomatis mengikuti zona waktu browser pengguna; tampilan responsif untuk ponsel; tema terang & gelap.
 - Keamanan: login wajib, CSRF, cookie aman, CSP ketat, tanpa script pihak ketiga.

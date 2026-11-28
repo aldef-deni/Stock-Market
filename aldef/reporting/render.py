@@ -79,7 +79,11 @@ def build_context(run, cfg) -> dict:
                             "note": run.usdidr.source.note or ""})
     no_rec = [t for t in run.tickers if t.recommendation is None and t.exit is None and t.error is None]
     holds = [t for t in run.tickers if t.exit is not None and t.recommendation is None]
+    order_b = {"BEARISH": 0, "WASPADA": 1}
+    bearish = sorted([t.bearish for t in run.tickers if getattr(t, "bearish", None) is not None and t.bearish.is_warning],
+                     key=lambda b: (order_b[b.level], -(b.score or 0), b.ticker))
     return {
+        "bearish": bearish,
         "run": run, "cfg": cfg, "wib": wib, "recs": recs, "data_issues": data_issues, "no_rec": no_rec,
         "holds": holds, "disclaimer": DISCLAIMER, "version": __version__,
         "currency": cfg.settings.markets[run.market].currency,

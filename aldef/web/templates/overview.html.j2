@@ -27,6 +27,18 @@
 </div>
 <p class="muted" style="font-size:.8rem">Aturan makro ikut menentukan skor regime. Data kosong ditandai “–” dan tidak dihitung. Ambang di config/market.yaml.</p>
 
+<h2>Peringatan bearish</h2>
+<div class="card wrap">
+{% if bearish %}
+<table class="stack"><tr><th>Ticker</th><th>Pasar</th><th>Level</th><th>Skor</th><th>Kondisi aktif</th><th>Data</th></tr>
+{% for b in bearish %}<tr><td><strong><a href="/saham/{{ b.ticker }}#peringatan-bearish">{{ b.ticker }}</a></strong></td><td>{{ b.market }}</td>
+<td><span class="b b-{{ b.level }}">{{ b.level }}</span></td><td>{{ b.score | num(0) }}</td>
+<td class="wrapc">{{ b.rules | selectattr("passed") | map(attribute="rule") | map("replace", "bear_", "") | join(", ") or "-" }}</td>
+<td>{{ b.as_of | wib }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Tidak ada saham watchlist/portofolio berstatus WASPADA atau BEARISH dalam 7 hari terakhir.</p>{% endif %}
+<p class="muted" style="font-size:.8rem;margin:.4rem 0 0">Untuk investor: BEARISH = tren turun terkonfirmasi (BUY diblokir, posisi dimiliki → SELL); WASPADA = jangan menambah posisi. Bukan sinyal short.</p>
+</div>
+
 <h2>Menunggu keputusan</h2>
 <div class="card wrap">
 {% if pending %}

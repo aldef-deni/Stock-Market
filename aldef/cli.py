@@ -87,6 +87,9 @@ def _print_run(run, cfg):
                        f"gagal: {', '.join(r.rule for r in t.best.rules_failed)}")
     for p in run.report_paths:
         typer.echo(f"Laporan: {p}")
+    warn = [t.bearish for t in run.tickers if getattr(t, "bearish", None) is not None and t.bearish.is_warning]
+    if warn:
+        typer.secho("Peringatan bearish: " + ", ".join(f"{b.ticker} {b.level}" for b in warn), fg="yellow")
     if run.errors:
         typer.secho(f"{len(run.errors)} error — lihat logs/", fg="red")
 
@@ -167,6 +170,62 @@ def analyze_cmd(ticker: str = typer.Option(..., "--ticker", "-t", help="mis. AAP
         typer.echo(json.dumps(recs[0] if len(recs) == 1 else recs, indent=2, ensure_ascii=False))
     else:
         _print_run(run, cfg)
+
+
+@app.command("bearish")
+def bearish_cmd(ticker: str = typer.Option(..., "--ticker", "-t", help="mis. AAPL atau BBRI.JK"),
+                market: str = typer.Option(None, "--market", "-m", help="Opsional; otomatis dari ticker")):
+    """Peringatan bearish untuk investor (death cross, EMA200, struktur turun, MACD, drawdown, RSI)."""
+    from aldef.modules import bearish as bearish_mod
+    from aldef.web.stock import _bars
+
+    cfg = load_config()
+    ticker = ticker.upper()
+    market = _market_opt(market) if market else _detect_market(cfg, ticker)
+    svc = _services(cfg, True)
+    b = bearish_mod.assess(_bars(svc, ticker, market), cfg.bearish, ticker)
+    color = {"BEARISH": "red", "WASPADA": "yellow", "AMAN": "green"}.get(b.level)
+    typer.secho(f"{ticker} ({market}): {b.level}  skor {b.score if b.score is not None else '-'}", fg=color, bold=True)
+    typer.echo(b.advice + (f"  [{b.note}]" if b.note else ""))
+    for r in b.rules:
+        mark = "●" if r.passed else ("○" if r.value is not None else "–")
+        typer.echo(f"  {mark} {r.rule:22} {r.value!s:>12} {r.op} {r.threshold!s:<12} {r.message}")
+
+
+@app.command("options")
+def options_cmd(ticker: str = typer.Option(..., "--ticker", "-t", help="Saham AS, mis. AAPL"),
+                market: str = typer.Option(None, "--market", "-m", help="NASDAQ/NYSE; otomatis dari watchlist")):
+    """Analisa iron condor, bear call spread, bear put spread (HANYA analisa, tanpa order)."""
+    from aldef.web.stock import options_context
+
+    cfg = load_config()
+    ticker = ticker.upper()
+    market = _market_opt(market) if market else _detect_market(cfg, ticker)
+    svc = _services(cfg, True)
+    ctx = options_context(svc, ticker, market)
+    if ctx["error"]:
+        typer.secho(ctx["error"], fg="red")
+        raise typer.Exit(1)
+    a = ctx["analysis"]
+    if a.note:
+        typer.secho(a.note, fg="yellow")
+        raise typer.Exit(0)
+    b = ctx["bearish"]
+    typer.echo(f"{ticker} spot {a.spot:.2f} · jatuh tempo {a.expiry} ({a.dte} hari) · IV ATM "
+               f"{(a.iv_atm or 0) * 100:.1f}% · expected move ±{a.expected_move or 0:.2f} · bearish {b.level if b else '-'}")
+    for st in a.strategies:
+        typer.secho(f"\n{st.label} ({st.bias}) — {'LAYAK' if st.feasible else 'TIDAK LAYAK'}  skor {st.score}",
+                    fg="green" if st.feasible else "red", bold=True)
+        for leg in st.legs:
+            typer.echo(f"  {leg.side:4} {leg.kind:4} strike {leg.strike:>9.2f}  bid {leg.bid}  ask {leg.ask}  OI {leg.oi}  vol {leg.volume}")
+        if st.max_loss is not None:
+            be = " – ".join(f"{x:.2f}" for x in st.breakevens)
+            typer.echo(f"  {st.kind} {st.net:.2f}/lembar · max profit {st.max_profit:.2f} · max loss {st.max_loss:.2f} "
+                       f"/kontrak · BE {be} · peluang profit ~{st.pop}%")
+        for r in st.rules:
+            if not r.passed:
+                typer.echo(f"    ✗ {r.rule}: {r.value} {r.op} {r.threshold} — {r.message}")
+    typer.echo("\nHanya analisa — tidak ada order. Opsi berisiko tinggi.")
 
 
 @app.command("recs")

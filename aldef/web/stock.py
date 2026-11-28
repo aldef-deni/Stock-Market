@@ -211,6 +211,9 @@ def page_context(svc, ticker: str, market: str) -> dict:
         val = svc.valuation(ticker, market)
     except Exception:  # valuasi bersifat informasi; jangan gagalkan halaman
         val = None
+    from aldef.modules import bearish as bearish_mod
+
+    bear = bearish_mod.assess(bars, cfg.bearish, ticker) if cfg.bearish.enabled else None
     ipo = None
     if svc.engine is not None:
         ip = schema.ipos
@@ -221,7 +224,8 @@ def page_context(svc, ticker: str, market: str) -> dict:
 
     return {"ticker": ticker, "market": market, "currency": ccy, "name": name, "sector": sector,
             "sessions": len(hist) if hist is not None else 0, "first_session": first_session, "ipo": ipo,
-            "valuation": val,
+            "valuation": val, "bearish": bear,
+            "options_available": cfg.options.enabled and market in cfg.options.markets,
             "new_listing": hist is not None and 0 < len(hist) < 60,
             "sector_source": sector_src, "bars": bars, "summary": summary, "setups": setups, "regime": regime,
             "news": news, "recs": recs, "paper": paper_rows, "backtests": bt,
@@ -398,3 +402,33 @@ def analysis_summary(run, cfg) -> dict:
     else:
         out["reasons"].append(f"Setup terpicu, tetapi skor total di bawah ambang BUY ({sc.buy_min_total:.0f}).")
     return out
+
+
+# --- analisa opsi (condor / bear spread) ---------------------------------------------------------
+def options_context(svc, ticker: str, market: str) -> dict:
+    """Konteks halaman /saham/<t>/opsi. Hanya analisa — tidak ada order."""
+    from aldef.modules import bearish as bearish_mod
+    from aldef.modules import options as opt_mod
+    from aldef.pipeline.runner import _earnings
+
+    cfg = svc.cfg
+    oc = cfg.options
+    ctx = {"ticker": ticker, "market": market, "cfg": oc, "analysis": None, "error": None, "bearish": None,
+           "available": oc.enabled and market in oc.markets}
+    if not ctx["available"]:
+        ctx["error"] = ("Pasar opsi saham hanya tersedia untuk saham AS (NASDAQ/NYSE)." if market == "IDX"
+                        else "Analisa opsi dinonaktifkan di config/options.yaml.")
+        return ctx
+    bars = _bars(svc, ticker, market)
+    spot = float(bars.df["close"].iloc[-1]) if bars is not None and not bars.df.empty else None
+    bear = bearish_mod.assess(bars, cfg.bearish, ticker) if cfg.bearish.enabled else None
+    ctx["bearish"], ctx["spot_as_of"] = bear, bars.as_of if bars is not None else None
+    try:
+        chain = svc.option_chain(ticker)
+    except Exception as exc:  # provider gagal → tampilkan pesan, jangan 500
+        ctx["error"] = f"Option chain gagal diambil ({exc.__class__.__name__}). Coba lagi nanti."
+        return ctx
+    earnings = _earnings(svc.corporate_events(ticker)) if oc.earnings_check else None
+    ctx["analysis"] = opt_mod.analyze(chain, spot, svc.now_fn().date(), oc, earnings_dates=earnings,
+                                      bearish_level=bear.level if bear else None)
+    return ctx

@@ -30,9 +30,9 @@
   th { color:var(--muted); font-weight:600 } td.w { white-space:normal }
   a { color:var(--acc) } .b { display:inline-block; padding:0 .45rem; border-radius:4px; font-size:.78rem;
        font-weight:600; border:1px solid currentColor }
-  .b-BUY,.b-PASS,.b-APPROVED,.b-RISK_ON,.b-ok { color:var(--ok) }
-  .b-SELL,.b-BLOCK,.b-BLOCKED,.b-REJECTED,.b-RISK_OFF,.b-error,.b-stale { color:var(--bad) }
-  .b-WATCH,.b-PENDING,.b-NEUTRAL,.b-UNKNOWN,.b-HOLD,.b-running { color:var(--warn) }
+  .b-BUY,.b-PASS,.b-APPROVED,.b-RISK_ON,.b-ok,.b-AMAN,.b-LAYAK { color:var(--ok) }
+  .b-SELL,.b-BLOCK,.b-BLOCKED,.b-REJECTED,.b-RISK_OFF,.b-error,.b-stale,.b-BEARISH { color:var(--bad) }
+  .b-WATCH,.b-PENDING,.b-NEUTRAL,.b-UNKNOWN,.b-HOLD,.b-running,.b-WASPADA { color:var(--warn) }
   .ok { color:var(--ok) } .bad { color:var(--bad) }
   button, .btn { font:inherit; padding:.45rem .9rem; border-radius:6px; border:1px solid var(--line);
        background:var(--panel); color:var(--fg); cursor:pointer } button.primary { background:var(--ok); color:#fff; border-color:var(--ok) }
@@ -91,6 +91,16 @@
     .wrap:has(> table.js-stack) { overflow:visible } .card.wrap:has(> table.js-stack) { padding:.5rem; background:transparent; border:0 }
     .disc { font-size:.78rem }
   }
+  /* kartu bersama: ring skor, tile, daftar aturan (saham, opsi, ringkasan) */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:.6rem; margin-bottom:1rem }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.55rem .7rem }
+  .tile .k { color:var(--muted); font-size:.75rem } .tile .v { font-weight:600; font-size:1rem; font-variant-numeric:tabular-nums }
+  .setup-head { display:flex; gap:.9rem; align-items:center; margin-bottom:.5rem }
+  .ring { --p:0; width:64px; height:64px; border-radius:50%; flex:none; display:grid; place-items:center;
+          background:conic-gradient(var(--acc) calc(var(--p) * 1%), var(--line) 0) }
+  .ring span { width:50px; height:50px; border-radius:50%; background:var(--panel); display:grid; place-items:center; font-weight:700; font-size:.95rem }
+  .rules { list-style:none; padding:0; margin:.3rem 0 0; font-size:.86rem } .rules li { display:grid; grid-template-columns:1.2rem 1fr auto; gap:.4rem; padding:.22rem 0; border-bottom:1px dashed var(--line) }
+  .rules .y { color:var(--ok) } .rules .n { color:var(--bad) } .rules code { font-size:.82rem }
 </style>
 {% block head %}{% endblock %}
 </head>

@@ -90,6 +90,13 @@ class PriceProvider(ABC):
     def fundamentals(self, ticker: str) -> dict:  # pragma: no cover - opsional
         raise NotImplementedError(f"{self.name}: data fundamental tidak didukung")
 
+    def option_expiries(self, ticker: str) -> list[date]:  # pragma: no cover - opsional
+        raise NotImplementedError(f"{self.name}: data opsi tidak didukung")
+
+    def option_chain(self, ticker: str, expiry: date) -> tuple[pd.DataFrame, pd.DataFrame]:  # pragma: no cover
+        """(calls, puts) mentah; dinormalisasi oleh modules.options.normalize_chain."""
+        raise NotImplementedError(f"{self.name}: data opsi tidak didukung")
+
 
 class FxProvider(ABC):
     name: str

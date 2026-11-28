@@ -29,6 +29,7 @@ rules:
   block_on_suspension: true
   block_on_stale_data: true
   max_position_pct: 20               # nilai satu posisi maksimal % modal pool
+  block_on_bearish: [BEARISH]        # blokir BUY saat peringatan bearish (config/bearish.yaml); [] = tidak memblokir
 
 markets:
   NASDAQ:

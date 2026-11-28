@@ -30,6 +30,7 @@ from aldef.core.models import (
     Action, DataFreshness, DataPoint, Freshness, Recommendation, RiskVerdict, RuleResult, Source,
 )
 from aldef.core.timeutil import to_display, utcnow
+from aldef.modules import bearish as bearish_mod
 from aldef.modules import ipo as ipo_mod
 from aldef.modules import market as market_mod
 from aldef.modules import news as news_mod
@@ -55,11 +56,13 @@ class Services:
     ipo_records_fn: Callable[[str], list] | None = None
     macro_fn: Callable[[str], object] | None = None          # None = FRED / CSV BI sungguhan
     fundamentals_fn: Callable[[str, str], dict | None] | None = None   # None = provider sungguhan
+    options_fn: Callable[[str], object] | None = None        # ticker -> modules.options.OptionChain | None
     now_fn: Callable[[], datetime] = utcnow
 
     def __post_init__(self):
         self._news_cache: dict[str, list[NewsProvider]] = {}
         self._idx_sectors: dict[str, str] | None = None
+        self._options_cache: dict[str, tuple[datetime, object]] = {}
 
     # --- default implementations ---
     def providers_for(self, market: str) -> list[NewsProvider]:
@@ -136,6 +139,29 @@ class Services:
         peers = repo.sector_pes(self.engine, market, (data or {}).get("sector"), ticker) if data else []
         return val_mod.assess(data, ccy, self.cfg.valuation, peer_pes=peers, fetched_at=at)
 
+    def option_chain(self, ticker: str):
+        """Option chain untuk jatuh tempo terdekat ke target_dte (config/options.yaml); cache in-memory.
+        Kembalikan modules.options.OptionChain atau None. Error provider → dilempar (ditampilkan halaman)."""
+        from aldef.modules import options as opt_mod
+
+        if self.options_fn is not None:
+            return self.options_fn(ticker)
+        oc = self.cfg.options
+        now = self.now_fn()
+        hit = self._options_cache.get(ticker)
+        if hit and hit[0] > now - timedelta(minutes=oc.cache_minutes):
+            return hit[1]
+        expiries = self.md.prices.option_expiries(ticker)
+        exp = opt_mod.choose_expiry(expiries, now.date(), oc)
+        chain = None
+        if exp is not None:
+            calls, puts = self.md.prices.option_chain(ticker, exp)
+            chain = opt_mod.OptionChain(ticker, exp, calls, puts, now, self.md.prices.name, expiries)
+        else:
+            chain = opt_mod.OptionChain(ticker, None, None, None, now, self.md.prices.name, expiries)
+        self._options_cache[ticker] = (now, chain)
+        return chain
+
     def ipo_records(self, market: str) -> list:
         if self.ipo_records_fn is not None:
             return self.ipo_records_fn(market)
@@ -160,6 +186,7 @@ class TickerResult:
     sector: str | None = None
     portfolio_score: float | None = None
     exit: pf_mod.ExitSignal | None = None
+    bearish: bearish_mod.BearishAssessment | None = None
     valuation: object | None = None             # modules.valuation.ValuationAssessment
     risk: risk_mod.RiskResult | None = None
     recommendation: Recommendation | None = None
@@ -228,6 +255,9 @@ def analyze_ticker(svc: Services, ticker: str, market: str, *, regime: market_mo
     for s in res.signals:
         repo.save_signal(svc.engine, run_id=run_id, signal=s, created_at=now)
     res.best = trading.best_signal(res.signals)
+    if cfg.bearish.enabled:
+        res.bearish = bearish_mod.assess(bars, cfg.bearish, ticker)
+        repo.save_bearish(svc.engine, run_id=run_id, market=market, assessment=res.bearish, created_at=now)
 
     sector, sector_src, company = svc.instrument(ticker, market)
     res.sector = sector
@@ -250,7 +280,8 @@ def analyze_ticker(svc: Services, ticker: str, market: str, *, regime: market_mo
 
     # --- saham yang dimiliki: SELL / HOLD ------------------------------------------------
     if held_pos is not None:
-        res.exit = pf_mod.exit_signal(held_pos, bars, cfg.portfolio)
+        res.exit = pf_mod.exit_signal(held_pos, bars, cfg.portfolio,
+                                      bearish=res.bearish if cfg.bearish.portfolio_exit else None)
         if res.exit.action != Action.SELL:
             return res
         rin = risk_mod.RiskInput(market=market, ticker=ticker, currency=ccy, entry=res.exit.price,
@@ -294,6 +325,7 @@ def analyze_ticker(svc: Services, ticker: str, market: str, *, regime: market_mo
         target=best.target, today=now.date(), data_freshness=bars.freshness, regime=regime.regime.value,
         sector=sector, earnings_dates=_earnings(corp), suspended=res.news.suspended, usdidr=usdidr,
         positions=snapshot.exposures(), reference_price=best.entry,
+        bearish_level=res.bearish.level if res.bearish else None,
     )
     rr = risk_mod.evaluate_buy(rin, cfg.risk)
     res.risk = rr

@@ -1,12 +1,13 @@
 """Halaman detail saham: pencarian ticker, halaman, API chart, tombol Analisa, file statis, CSP."""
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from aldef.core import repo
+from aldef.core.calendars import for_market
 from aldef.pipeline.runner import run_market
 from aldef.web import stock
 from aldef.web.app import create_app
@@ -196,3 +197,38 @@ def test_macro_section_on_stock_page(client, svc):
             created_at=NOW))
     html = client.get("/saham/BRKO").text
     assert "<h3>Makroekonomi</h3>" in html and "Inflasi AS terkendali" in html and "4.08" in html
+
+
+def test_bearish_card_and_options_link(client):
+    login(client)
+    html = client.get("/saham/BRKO").text
+    assert "Peringatan bearish (investor)" in html and 'id="peringatan-bearish"' in html
+    assert 'href="/saham/BRKO/opsi"' in html
+
+
+def test_options_page_renders_strategies(client, svc):
+    from tests.test_options import chain
+
+    login(client)
+    spot = float(svc.md.daily("BRKO", "NASDAQ", for_market("NASDAQ", svc.cfg.settings)).df["close"].iloc[-1])
+    svc.options_fn = lambda t: chain(spot=spot, expiry=NOW.date() + timedelta(days=35), ticker=t)
+    html = client.get("/saham/BRKO/opsi").text
+    for label in ("Iron condor", "Bear call spread", "Bear put spread", "Max loss / kontrak", "Breakeven"):
+        assert label in html, label
+    assert "tidak mengirim order" in html
+
+
+def test_options_page_idx_and_provider_error(client, svc):
+    login(client)
+    (svc.cfg.data_dir / "idx_emiten.csv").write_text("ticker,name,sector\nBBRI.JK,Bank Rakyat,Finance\n",
+                                                     encoding="utf-8")
+
+    def boom(t):
+        raise RuntimeError("down")
+
+    svc.options_fn = boom
+    r = client.get("/saham/BRKO/opsi")
+    assert r.status_code == 200 and "Option chain gagal diambil" in r.text
+    from aldef.web import stock as st
+    ctx = st.options_context(svc, "BBRI.JK", "IDX")
+    assert not ctx["available"] and "hanya tersedia untuk saham AS" in ctx["error"]

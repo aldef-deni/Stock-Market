@@ -1,0 +1,61 @@
+{% extends "base.html.j2" %}
+{% block title %}Opsi {{ ticker }} — Aldef Market{% endblock %}
+{% block content %}
+<p><a href="/saham/{{ ticker }}">← Kembali ke {{ ticker }}</a></p>
+<h1>Analisa opsi {{ ticker }}</h1>
+<p class="muted" style="font-size:.88rem">Iron condor (netral), bear call spread &amp; bear put spread (bearish). <b>Hanya analisa</b> — sistem tidak mengirim order ke broker.
+  Opsi berisiko tinggi; kerugian bisa sebesar max loss per kontrak. Pelajari mekanisme opsi, margin, dan assignment sebelum memakai.</p>
+
+{% if error %}
+<section class="card"><p class="muted">{{ error }}</p></section>
+{% elif analysis %}{% set a = analysis %}
+<div class="tiles">
+  <div class="tile"><div class="k">Harga saham</div><div class="v">{{ a.spot | money("USD") }}</div></div>
+  <div class="tile"><div class="k">Jatuh tempo</div><div class="v">{{ a.expiry or "–" }}</div></div>
+  <div class="tile"><div class="k">Hari tersisa (DTE)</div><div class="v">{{ a.dte if a.dte is not none else "–" }}</div></div>
+  <div class="tile"><div class="k">IV ATM</div><div class="v">{{ ((a.iv_atm * 100) if a.iv_atm else none) | pctu(1) }}</div></div>
+  <div class="tile"><div class="k">Expected move (±1σ)</div><div class="v">{{ a.expected_move | money("USD") }}</div></div>
+  <div class="tile"><div class="k">Peringatan bearish</div><div class="v">{% if bearish %}<span class="b b-{{ bearish.level }}">{{ bearish.level }}</span>{% else %}–{% endif %}</div></div>
+</div>
+{% if a.note %}<section class="card"><p class="muted">{{ a.note }}</p>
+  {% if a.expiries %}<p class="muted" style="font-size:.82rem">Jatuh tempo tersedia: {{ a.expiries | join(", ") }}</p>{% endif %}</section>{% endif %}
+
+{% for st in a.strategies %}
+<h2>{{ st.label }} <span class="muted" style="font-size:.85rem;font-weight:400">· {{ st.bias }} · {{ st.kind }}</span></h2>
+<section class="card" id="{{ st.name }}">
+  <div class="setup-head">
+    <div class="ring" style="--p:{{ (st.score or 0) | round(0) }}"><span>{{ (st.score | round(0) | int) if st.score is not none else "–" }}</span></div>
+    <div><div style="font-weight:700"><span class="b b-{{ 'LAYAK' if st.feasible else 'BLOCKED' }}">{{ "LAYAK DIPERTIMBANGKAN" if st.feasible else "TIDAK LAYAK" }}</span></div>
+      <div class="muted" style="font-size:.82rem">Semua aturan wajib lulus. Harga natural: jual di bid, beli di ask (konservatif).</div></div>
+  </div>
+  {% if st.legs %}
+  <div class="wrap"><table class="stack">
+    <tr><th>Aksi</th><th>Tipe</th><th>Strike</th><th>Bid</th><th>Ask</th><th>IV</th><th>Open interest</th><th>Volume</th><th>Spread</th></tr>
+    {% for l in st.legs %}<tr><td><span class="b b-{{ 'SELL' if l.side == 'jual' else 'BUY' }}">{{ l.side }}</span></td><td>{{ l.kind }}</td>
+      <td><strong>{{ l.strike | money("USD") }}</strong></td><td>{{ l.bid | money("USD") }}</td><td>{{ l.ask | money("USD") }}</td>
+      <td>{{ ((l.iv * 100) if l.iv else none) | pctu(1) }}</td><td>{{ l.oi }}</td><td>{{ l.volume }}</td><td>{{ l.spread_pct | pctu(1) }}</td></tr>{% endfor %}
+  </table></div>
+  {% endif %}
+  {% if st.max_loss is not none %}
+  <div class="tiles" style="margin:.6rem 0">
+    <div class="tile"><div class="k">{{ "Kredit diterima" if st.kind == "kredit" else "Debit dibayar" }} / lembar</div><div class="v">{{ st.net | money("USD") }}</div></div>
+    <div class="tile"><div class="k">Harga mid / lembar</div><div class="v">{{ st.net_mid | money("USD") }}</div></div>
+    <div class="tile"><div class="k">Lebar spread</div><div class="v">{{ st.width | money("USD") }}</div></div>
+    <div class="tile"><div class="k">Max profit / kontrak</div><div class="v">{{ st.max_profit | money("USD") }}</div></div>
+    <div class="tile"><div class="k">Max loss / kontrak</div><div class="v">{{ st.max_loss | money("USD") }}</div></div>
+    <div class="tile"><div class="k">Reward : risk</div><div class="v">{{ st.reward_risk | num(2) }}</div></div>
+    <div class="tile"><div class="k">Breakeven</div><div class="v">{% for x in st.breakevens %}{{ x | money("USD") }}{{ " – " if not loop.last }}{% endfor %}</div></div>
+    <div class="tile"><div class="k">Peluang profit (perkiraan)</div><div class="v">{{ st.pop | pctu(1) }}</div></div>
+  </div>
+  {% else %}<p class="muted" style="font-size:.85rem">Metrik tidak dihitung: strike/kuotasi tidak lengkap atau premi tidak masuk akal.</p>{% endif %}
+  <details><summary class="muted" style="cursor:pointer;font-size:.85rem">Lihat aturan</summary>
+  <ul class="rules">{% for r in st.rules %}<li><span class="{{ 'y' if r.passed else ('n' if r.value is not none else '') }}">{{ "✓" if r.passed else ("✗" if r.value is not none else "–") }}</span>
+    <span><code>{{ r.rule }}</code> <span class="muted">{{ r.message }}</span></span>
+    <span>{{ r.value | smart }}{% if r.op and r.op != "is" %} <span class="muted">{{ r.op }} {{ r.threshold | smart }}</span>{% endif %}</span></li>{% endfor %}</ul>
+  </details>
+</section>
+{% endfor %}
+<p class="muted" style="font-size:.8rem">Sumber {{ a.provider or "-" }} (tidak resmi, kuotasi bisa telat){% if a.fetched_at %} · diambil {{ a.fetched_at | wib }}{% endif %}.
+  Peluang profit memakai model lognormal dari IV ATM — perkiraan statistik, bukan jaminan. Ambang di config/options.yaml.</p>
+{% endif %}
+{% endblock %}

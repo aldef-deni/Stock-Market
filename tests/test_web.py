@@ -258,3 +258,21 @@ def test_macro_card_on_overview(world):
     assert "The Fed tidak menaikkan suku bunga" in home and "Inflasi AS terkendali" in home
     assert "belum ada data" in home and "[data missing/stale]" not in home
     assert "index_above_ma200" not in home.split("<h2>Makroekonomi</h2>")[1].split("<h2>")[0]
+
+
+def test_bearish_section_on_overview(world):
+    from aldef.core import schema
+    svc, _, c, _ = world
+    login(c)
+    assert "Tidak ada saham watchlist/portofolio berstatus WASPADA atau BEARISH" in c.get("/").text
+    rules = [{"rule": "bear_death_cross", "passed": True, "value": 1.0, "op": "<", "threshold": 2.0, "message": "x"},
+             {"rule": "bear_rsi_weak", "passed": False, "value": 55.0, "op": "<", "threshold": 40.0, "message": "x"}]
+    with svc.engine.begin() as conn:
+        for t, lvl in (("DOWNCO", "BEARISH"), ("SAFECO", "AMAN")):
+            conn.execute(schema.bearish_alerts.insert().values(
+                run_id=None, market="NASDAQ", ticker=t, level=lvl, score=71.4, as_of=NOW, rules=rules, values={},
+                created_at=datetime.now(UTC)))
+    html = c.get("/").text
+    section = html.split("<h2>Peringatan bearish</h2>")[1].split("<h2>")[0]
+    assert "DOWNCO" in section and "BEARISH" in section and "death_cross" in section
+    assert "SAFECO" not in section
