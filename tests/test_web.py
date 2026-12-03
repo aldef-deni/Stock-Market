@@ -276,3 +276,23 @@ def test_bearish_section_on_overview(world):
     section = html.split("<h2>Peringatan bearish</h2>")[1].split("<h2>")[0]
     assert "DOWNCO" in section and "BEARISH" in section and "death_cross" in section
     assert "SAFECO" not in section
+
+
+def test_premium_login_page(world):
+    _, _, c, _ = world
+    html = c.get("/login").text
+    assert 'id="toggle-password"' in html and 'aria-controls="password"' in html and 'type="button"' in html
+    assert '<script src="/static/js/login.js" defer></script>' in html
+    assert re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html) is None      # CSP: tanpa script inline
+    assert 'type="password"' in html and 'autocomplete="current-password"' in html
+    assert 'href="/recs"' not in html                                   # menu dashboard tidak tampil sebelum login
+    js = c.get("/static/js/login.js")
+    assert js.status_code == 200 and "Sembunyikan password" in js.text
+
+
+def test_login_error_keeps_username_escaped(world):
+    _, _, c, _ = world
+    tok = csrf_of(c.get("/login").text)
+    r = c.post("/login", data={"username": '"><b>x', "password": "salah", "csrf": tok})
+    assert "Username atau password salah." in r.text and 'role="alert"' in r.text
+    assert 'value="&#34;&gt;&lt;b&gt;x"' in r.text and "<b>x" not in r.text

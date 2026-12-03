@@ -124,6 +124,9 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     templates = Jinja2Templates(directory=str(TEMPLATES))
+    # Semua template dashboard adalah HTML (*.html.j2). Default Jinja hanya meng-escape ekstensi .html/.xml,
+    # jadi *.j2 TIDAK ter-escape — aktifkan selalu agar data eksternal (judul berita, nama emiten) aman.
+    templates.env.autoescape = True
 
     def pct(v, d=2):
         return "-" if v is None else f"{v:+.{d}f}%"
@@ -244,9 +247,10 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
         check_csrf(request, csrf)
         ip = ip_of(request)
         if auth.locked(ip):
-            return page(request, "login.html.j2", error="Terlalu banyak percobaan. Coba lagi nanti.")
+            return page(request, "login.html.j2", error="Terlalu banyak percobaan. Coba lagi nanti.",
+                        username=username[:64])
         if not auth.check(ip, username, password):
-            return page(request, "login.html.j2", error="Username atau password salah.")
+            return page(request, "login.html.j2", error="Username atau password salah.", username=username[:64])
         request.session.clear()
         request.session["user"] = auth.user
         request.session["csrf"] = secrets.token_urlsafe(24)
