@@ -296,3 +296,34 @@ def test_login_error_keeps_username_escaped(world):
     r = c.post("/login", data={"username": '"><b>x', "password": "salah", "csrf": tok})
     assert "Username atau password salah." in r.text and 'role="alert"' in r.text
     assert 'value="&#34;&gt;&lt;b&gt;x"' in r.text and "<b>x" not in r.text
+
+
+def test_outdated_schema_shows_upgrade_page(make_svc_factory, dash_env):
+    import sqlalchemy as sa
+
+    from aldef.core.db import head_revision
+    svc = make_svc_factory(NOW)
+    with svc.engine.begin() as conn:
+        conn.execute(sa.text("UPDATE alembic_version SET version_num = '0005'"))
+    c = TestClient(create_app(svc.cfg, svc.engine, https_only=False))
+    r = c.get("/login")
+    assert r.status_code == 503 and "Database perlu di-upgrade" in r.text and "aldef db upgrade" in r.text
+    assert f"<code>{head_revision()}</code>" in r.text and "<code>0005</code>" in r.text
+    h = c.get("/healthz")
+    assert h.status_code == 503 and h.json()["schema"] == "0005"
+
+
+def test_unexpected_error_is_logged_with_reference(world, monkeypatch):
+    svc, _, c, _ = world
+    login(c)
+
+    def boom(*a, **k):
+        raise RuntimeError("tabel hilang")
+
+    monkeypatch.setattr(repo, "latest_bearish", boom)
+    app = c.app
+    r = TestClient(app, raise_server_exceptions=False, cookies=c.cookies).get("/")
+    assert r.status_code == 500 and "Terjadi kesalahan di server" in r.text
+    ref = re.search(r"ref=([0-9a-f]{8})", r.text).group(1)
+    log = (svc.cfg.logs_dir / "web-error.log").read_text(encoding="utf-8")
+    assert f"ref={ref} GET /" in log and "RuntimeError: tabel hilang" in log

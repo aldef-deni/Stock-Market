@@ -62,7 +62,8 @@ def make_svc_factory(cfg, engine, tmp_path):
     def _make(now, frames=None, portfolio_json=None):
         app = cfg.model_copy(update={"settings": cfg.settings.model_copy(update={
             "app": cfg.settings.app.model_copy(update={"reports_dir": str(tmp_path / "reports"),
-                                                       "data_dir": str(tmp_path / "data")})})})
+                                                       "data_dir": str(tmp_path / "data"),
+                                                       "logs_dir": str(tmp_path / "logs")})})})
         pf = tmp_path / "portfolio.json"
         if portfolio_json is not None:
             pf.write_text(portfolio_json, encoding="utf-8")

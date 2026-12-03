@@ -85,6 +85,38 @@ class DashboardAuth:
         return False
 
 
+def escape_html(v) -> str:
+    from markupsafe import escape
+
+    return str(escape(v))
+
+
+_PAGE_STYLE = ("body{margin:0;font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;background:#0b0d14;color:#e8ebf2;"
+               "display:grid;place-items:center;min-height:100vh;padding:16px;box-sizing:border-box}"
+               ".c{max-width:560px;background:#131722;border:1px solid #262c3b;border-radius:16px;padding:28px}"
+               "h1{font-size:1.3rem;margin:0 0 .6rem}code,pre{background:#0f131c;border:1px solid #262c3b;border-radius:8px;"
+               "padding:.1rem .35rem;font-size:.88rem}pre{padding:.7rem .9rem;overflow-x:auto}p{color:#c3c8dc}"
+               "a{color:#9b7bff}")
+SCHEMA_PAGE = ("<!doctype html><html lang=id><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
+               "initial-scale=1'><meta name=robots content='noindex'><title>Perlu upgrade database — Aldef</title>"
+               "<style>" + _PAGE_STYLE.replace("{", "{{").replace("}", "}}") + "</style></head><body><div class=c>"
+               "<h1>Database perlu di-upgrade</h1>"
+               "<p>Versi aplikasi ini membutuhkan skema database revisi <code>{head}</code>, "
+               "sedangkan database masih di revisi <code>{current}</code>.</p>"
+               "<p>Jalankan di Terminal cPanel (virtualenv aplikasi aktif, di folder aplikasi):</p>"
+               "<pre>pip install -e .\naldef db upgrade</pre>"
+               "<p>Lalu klik <b>STOP APP</b> dan <b>START APP</b> di Setup Python App. "
+               "Halaman ini juga hilang sendiri ±1 menit setelah upgrade berhasil.</p></div></body></html>")
+ERROR_PAGE = ("<!doctype html><html lang=id><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
+              "initial-scale=1'><meta name=robots content='noindex'><title>Terjadi kesalahan — Aldef</title>"
+              "<style>" + _PAGE_STYLE.replace("{", "{{").replace("}", "}}") + "</style></head><body><div class=c>"
+              "<h1>Terjadi kesalahan di server</h1>"
+              "<p>Permintaan tidak bisa diproses. Detail lengkap tercatat di <code>logs/web-error.log</code> "
+              "dengan kode referensi <code>{ref}</code>.</p>"
+              "<p>Di Terminal cPanel: <code>grep -A 40 'ref={ref}' logs/web-error.log</code></p>"
+              "<p><a href='/'>Kembali ke dashboard</a></p></div></body></html>")
+
+
 def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | None = None,
                telegram_client=None, telegram_env=None, services=None,
                refresh_launcher=None) -> FastAPI:
@@ -180,6 +212,56 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
             resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
 
+    # --- skema database & error 500 -----------------------------------------------------------
+    # Migrasi tertinggal (mis. lupa `aldef db upgrade` setelah deploy) → halaman 503 yang jelas,
+    # bukan "Internal Error". Dicek ulang tiap 60 detik sehingga pulih sendiri setelah upgrade.
+    from aldef.core.db import current_revision, head_revision
+
+    _schema = {"at": 0.0, "current": None, "head": None, "error": None}
+
+    def schema_state() -> dict:
+        now = time.monotonic()
+        if now - _schema["at"] > 60 or _schema["at"] == 0.0:
+            try:
+                _schema["head"] = _schema["head"] or head_revision()
+                _schema["current"] = current_revision(engine)
+                _schema["error"] = None
+            except Exception as exc:  # DB mati → biarkan route yang menangani (healthz: degraded)
+                _schema["error"] = f"{exc.__class__.__name__}"
+            _schema["at"] = now
+        return _schema
+
+    SKIP_SCHEMA = ("/healthz", "/static/", "/favicon.svg", "/telegram/")
+
+    @app.middleware("http")
+    async def schema_guard(request: Request, call_next):
+        path = request.url.path
+        if not path.startswith(SKIP_SCHEMA):
+            st = schema_state()
+            if st["error"] is None and st["current"] != st["head"]:
+                return HTMLResponse(SCHEMA_PAGE.format(current=escape_html(st["current"] or "kosong"),
+                                                       head=escape_html(st["head"] or "?")), status_code=503)
+        return await call_next(request)
+
+    error_log = cfg.logs_dir / "web-error.log"
+
+    @app.exception_handler(Exception)
+    async def server_error(request: Request, exc: Exception):
+        """Error tak terduga → catat traceback ke logs/web-error.log + halaman dengan kode referensi."""
+        import traceback
+
+        ref = secrets.token_hex(4)
+        try:
+            error_log.parent.mkdir(parents=True, exist_ok=True)
+            if error_log.exists() and error_log.stat().st_size > 2_000_000:   # rotasi sederhana ±2 MB
+                error_log.replace(error_log.with_suffix(".log.1"))
+            with error_log.open("a", encoding="utf-8") as f:
+                f.write(f"=== {utcnow().isoformat()} ref={ref} {request.method} {request.url.path}\n")
+                f.write("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)) + "\n")
+        except Exception:
+            pass
+        return HTMLResponse(ERROR_PAGE.format(ref=ref), status_code=500)
+
     # --- helpers --------------------------------------------------------------------------
     def ip_of(request: Request) -> str:
         return request.client.host if request.client else "?"
@@ -231,8 +313,11 @@ def create_app(cfg: AppConfig | None = None, engine=None, *, https_only: bool | 
             db = True
         except Exception:
             db = False
-        return JSONResponse({"status": "ok" if db else "degraded", "db": db, "version": __version__},
-                            status_code=200 if db else 503)
+        st = schema_state() if db else {"current": None, "head": None}
+        schema_ok = db and st["current"] == st["head"]
+        return JSONResponse({"status": "ok" if schema_ok else "degraded", "db": db, "version": __version__,
+                             "schema": st["current"], "schema_head": st["head"]},
+                            status_code=200 if schema_ok else 503)
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):
